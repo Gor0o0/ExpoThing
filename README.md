@@ -1,56 +1,54 @@
-# Welcome to your Expo app 👋
+# Остров ветров · Wind Island
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Небольшой экспериментальный мобильный 3D-платформер на Expo Go. Открытый остров, два героя, воздушная магия и духи ветра. Этот прототип не является копией Super Bear Adventure или Wuthering Waves.
 
-## Get started
+## Запуск
 
-1. Install dependencies
+**Windows:** распакуйте ZIP, запустите `start-android-qr.cmd` и отсканируйте QR-код в Expo Go (SDK 58). Телефон и компьютер должны находиться в одной локальной сети. При обновлении существующей сборки скрипт сохраняет установленные пакеты и устанавливает недостающий `expo-audio`.
 
-   ```bash
-   npm install
-   ```
+**Другие системы:**
 
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```sh
+npm ci
+npx expo start --go
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+Открыть QR-код в совместимой версии Expo Go. В браузере: `npm run web`.
 
-### Other setup steps
+## Управление
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+| Действие | Телефон | ПК (web) |
+| --- | --- | --- |
+| Движение | Джойстик (до края — бег) | WASD / стрелки, Shift |
+| Камера | Перетаскивание по миру | Перетаскивание мышью |
+| Прыжок / парение | Нажать / удерживать прыжок | Space |
+| Воздушный рывок | Кнопка ветра | Q |
+| Удары / комбо | Меч, до 4 последовательных ударов | F |
+| Силовой выпад | Удержание кнопки меча | Удерживать F или V |
+| Воздушный удар | Прыгнуть, затем нажать меч | Space, затем F |
+| Печать | Отдельная кнопка | C |
+| Идеальное уклонение / Ответ | Рывок перед ударом врага, затем меч | Q, затем F |
+| Раскол неба | Буря (после 3 попаданий) | R |
+| Смена героя | Портрет | E |
 
-## Learn more
+Пять каменных платформ и восходящий поток позволяют собрать три дополнительных воздушных кристалла. Рывок в воздухе восстанавливается после приземления или внутри потока. Четвёртая атака, силовой выпад и Печать призывают разные тени меча; удар с воздуха возвращает их и усиливается. Уклонение непосредственно перед ударом врага на короткое время открывает контратаку. Раскол неба заряжается попаданиями, запускает кинематографическую сцену и направленный разрез без трансформации героя. При потере всех сердец герой возвращается на точку старта, собранные кристаллы сохраняются.
 
-To learn more about developing your project with Expo, look at the following resources:
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## Тестовая версия v120
 
-## Join the community
+- Четыре воздушных взмаха, резонансная Печать, силовой выпад, удар с воздуха и возврат трёх спектральных мечей.
+- Идеальное уклонение и контратака; кинематографическая способность «Раскол неба» без трансформации героя.
+- Объёмные эффекты ветра, свет, размытие и преломление; два режима качества и опциональный FPS-индикатор.
+- Переработанные касания и камера, инверсию можно переключить в настройках. Наведение учитывает высоту платформ.
+- v119: переход из наземного удара к воздушному после прыжка.
+- v120: временная озвучка всех основных атак, включая снижение, приземление, отзыв мечей, Печать и контратаку. Семь ранее созданных звуков сохранены.
 
-Join our community of developers creating universal apps.
+## Проверки
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+```sh
+npx tsc --noEmit
+npm run lint
+npx expo export --platform android
+```
+
+Проверены игровые тесты, WebGL и экспорт Android; новая версия ещё требует проверки на физическом телефоне. Это исходники тестового прототипа, не подписанный APK. Все звуки синтезированы самостоятельно; референсные видеозаписи и сторонние игровые ресурсы не входят в проект.

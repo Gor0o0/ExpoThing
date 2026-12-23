@@ -41,3 +41,9 @@ example
 # generated native folders
 /ios
 /android
+
+# Portable QR launcher
+.tools/
+.dependencies-ready
+dist-*/
+__pycache__/

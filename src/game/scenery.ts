@@ -127,8 +127,10 @@ export function meadow() {
 export function village() {
   const m = new Mesh(),
     random = randomStream();
+  const crowns:{x:number;y:number;z:number;s:number;mesh:Mesh}[]=[];
   for (const [index, [x, z, s]] of trees.entries()) {
-    const y = height(x, z);
+    const y = height(x, z), crown=new Mesh();
+    crowns.push({x,y:y+5.1*s,z,s,mesh:crown});
     m.tube([x, y - 0.45, z], [x - 0.2, y + 4.4 * s, z], 0.41 * s, 0.17 * s, 0x905637);
     const pink = index % 4 === 0;
     for (let i = 0; i < 11; i++) {
@@ -139,10 +141,10 @@ export function village() {
         Y = y + (5.8 - r / s + random() * 0.92) * s;
       if (i < 6) m.tube([x, y + 2 * s, z], [X, Y, Z], 0.19 * s, 0.07, 0x88503a, 6);
       const color = pink ? mix(0xff9fbb, 0xffe3d8, random()) : mix(0x70c740, 0xe2ed57, random());
-      m.ball(X, Y, Z, 1.94 * s, 1.52 * s, 1.78 * s, color, pink ? 0xc9588b : 0x197564, 9, 6, true);
+      crown.ball(X, Y, Z, 1.94 * s, 1.52 * s, 1.78 * s, color, pink ? 0xc9588b : 0x197564, 9, 6, true);
       for (let j = 0; j < 4; j++) {
         const b = random() * TAU;
-        m.ball(
+        crown.ball(
           X + Math.cos(b) * 1.6 * s,
           Y + random() * s - 0.4,
           Z + Math.sin(b) * 1.5 * s,
@@ -206,7 +208,7 @@ export function village() {
       w = 0.28 + random() * 0.83;
     m.ball(x, height(x, z) - 0.22, z, w, w * 0.73, w * 0.9, 0xc5c9b9, 0x616d86, 7, 5, true);
   }
-  return m;
+  return {mesh:m,crowns};
 }
 
 export function sails() {

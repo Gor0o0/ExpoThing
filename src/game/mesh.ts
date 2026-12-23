@@ -14,6 +14,7 @@ export function mix(a: number, b: number, t: number) {
 export class Mesh {
   private data = new Float32Array(4096);
   private size = 0;
+  clear() { this.size = 0; }
   finish() {
     return this.data.subarray(0, this.size);
   }

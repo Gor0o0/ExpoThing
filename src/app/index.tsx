@@ -1,6 +1,8 @@
 import { GLView, type ExpoWebGLRenderingContext } from 'expo-gl';
+import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Animated,
   AppState,
   Platform,
   Pressable,
@@ -10,35 +12,91 @@ import {
   useWindowDimensions,
   type GestureResponderEvent,
   type ViewProps,
+  type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ButtonIcon, Gem, MapArt, Portrait } from '@/game/art';
+import { ButtonIcon, Gem, MapArt, Portrait, ShadowSigil } from '@/game/art';
 import { Game } from '@/game/play';
-import { clamp } from '@/game/mesh';
-import { heroes } from '@/game/hero';
-import { gems } from '@/game/island';
-import { renderer } from '@/game/render';
+import { ULT_DURATION } from '@/game/animation';
+import { ULT_HUD_MOUNT, ultimateHudOpacity } from '@/game/cinema';
 
-type Finger = { kind: 'move' | 'camera' | 'sprint'; x: number; y: number };
-const snapshot = (g: Game) => ({
+import { dragCamera } from '@/game/camera-input';
+import { readCameraInversion, saveCameraInversion } from '@/game/camera-preference';
+import { heroes } from '@/game/hero';
+import { crystalPositions } from '@/game/island';
+import { renderer } from '@/game/render';
+import { FrameMeter, type FrameStats } from '@/game/performance';
+import { enemyMarkerSnapshot } from '@/game/minimap';
+import { UltimateAudio } from '@/game/ultimate-audio';
+import { StrokeAudio } from '@/game/stroke-audio';
+import { readSoundLevel, saveSoundLevel } from '@/game/sound-preference';
+
+// Keep the controls clear of the leading shock front. They return as
+// the player regains the usual follow camera.
+const cinematicLeft=ULT_DURATION-ULT_HUD_MOUNT;
+
+type Finger = { kind: 'move' | 'camera' | 'jump' | 'attack'; x: number; y: number };
+const snapshot = (g: Game, enemyMap=enemyMarkerSnapshot(g.enemies)) => ({
+  ...enemyMap,
   x: g.x,
   z: g.z,
   yaw: g.yaw,
   collected: g.collected,
   hero: g.hero,
   paused: g.paused,
+  quality: g.quality,
+  hp:g.hp, defeated:g.defeated, dash:g.dashUsed && g.air || g.dashCooldown>0, combo:g.attackLeft>0?g.combo:0, gliding:g.gliding, current:g.inCurrent, charge:g.charge, ultimate:g.ultimateLeft>0, cinematic:g.ultimateLeft>cinematicLeft,skillCooldown:Math.ceil(g.skillCooldown),skillActive:g.skillLeft>0,heavyActive:g.heavyLeft>0||g.heavyQueued,queued: g.queuedAction,counter:g.counterMode||g.time<=g.counterUntil,shadows:g.shadowStatus(),
 });
 export default function Island() {
   const gameRef = useRef(new Game());
+  const ultimatePlayer = useRef<AudioPlayer|null>(null);
+  const [ultimateAudio] = useState(() => new UltimateAudio());
+  const strokePlayers=useRef<(AudioPlayer|null)[]>([]);
+  const [strokeAudio]=useState(()=>new StrokeAudio());
+  const [soundLevel, setSoundLevel] = useState(readSoundLevel);
+  const soundLevelRef = useRef(soundLevel);
+  const syncSound = useCallback((game:Game,value=soundLevelRef.current)=>{
+    if(ultimatePlayer.current)ultimateAudio.update(ultimatePlayer.current,game.ultimateLeft,game.paused,value);
+    strokeAudio.update(strokePlayers.current,game.fxEvents,game.time,game.paused||game.ultimateLeft>0,value,game.windup);
+  },[ultimateAudio,strokeAudio]);
+  useEffect(()=>{
+    // Instantiate media on the mounted client, never during server rendering.
+    try{
+      const player=createAudioPlayer(require('../../assets/audio/ultimate-v1.mp3'));
+      ultimatePlayer.current=player;
+      return ()=>{ultimateAudio.stop(player);player.remove();ultimatePlayer.current=null;};
+    }catch{/* The game still works if audio is unavailable. */}
+  },[ultimateAudio]);
+  useEffect(()=>{
+    const assets=[require('../../assets/audio/slash-1.mp3'),require('../../assets/audio/slash-2.mp3'),require('../../assets/audio/slash-3.mp3'),require('../../assets/audio/slash-4.mp3'),require('../../assets/audio/charged-gather.mp3'),require('../../assets/audio/charged-release.mp3'),
+      require('../../assets/audio/seal-gather.mp3'),require('../../assets/audio/seal-impact.mp3'),
+      require('../../assets/audio/plunge-dive.mp3'),require('../../assets/audio/plunge-impact.mp3'),
+      require('../../assets/audio/recall-impact.mp3'),require('../../assets/audio/counter-gather.mp3'),
+      require('../../assets/audio/counter-release.mp3'),require('../../assets/audio/dodge-perfect.mp3')];
+    const players=assets.map(asset=>{try{return createAudioPlayer(asset);}catch{return null;}});
+    strokePlayers.current=players;
+    return ()=>{strokeAudio.stop(players);players.forEach(p=>p?.remove());strokePlayers.current=[];};
+  },[strokeAudio]);
   const [map, setMap] = useState(() => snapshot(new Game()));
   const [ready, setReady] = useState(false);
+  const [hudOpacity] = useState(() => new Animated.Value(1));
+  const lastHudOpacity = useRef(1);
   const [failed, setFailed] = useState(false);
+  const [diagnostics, setDiagnostics] = useState(false);
+  const [cameraInverted, setCameraInverted] = useState(readCameraInversion);
+  const cameraInvertedRef = useRef(cameraInverted);
+  const [frameStats,setFrameStats] = useState<FrameStats|undefined>();
+  const diagnosticsRef = useRef(false);
+  const frameMeter = useRef(new FrameMeter());
   const [revision, restart] = useState(0);
   const [stick, setStick] = useState({ x: 0, y: 0 });
-  const [sprint, setSprint] = useState(false);
   const fingers = useRef(new Map<number, Finger>());
   const stop = useRef(() => {});
+  const hudContact = useRef({pause:{active:false,at:0},hero:{active:false,at:0}});
   const { width: w, height: h } = useWindowDimensions();
+  // Keep the camera aware of logical HUD size, independent of pixel density.
+  const viewSize=useRef({width:w,height:h});
+  useEffect(()=>{viewSize.current={width:w,height:h};},[w,h]);
   const safe = useSafeAreaInsets();
   const left = safe.left + 16,
     right = safe.right + 16,
@@ -51,7 +109,10 @@ export default function Island() {
   const jx = w - right - 44,
     jy = h - bottom - 45,
     sx = jx - 85,
-    sy = jy - 25;
+    sy = jy - 19,
+    ax = jx, ay = jy - 90,
+    ux=sx, uy=sy-76,
+    kx=h<350?sx-72:jx, ky=h<350?uy:ay-74;
   const count = map.collected.toString(2).split('1').length - 1;
 
   const clear = useCallback(() => {
@@ -59,16 +120,20 @@ export default function Island() {
     fingers.current.clear();
     game.clear();
     setStick({ x: 0, y: 0 });
-    setSprint(false);
+
   }, []);
   const pause = useCallback(() => {
     const game = gameRef.current;
     clear();
     game.paused = !game.paused;
+    syncSound(game);
+    if(!game.paused)hudContact.current.pause={active:false,at:0};
+    frameMeter.current.reset();
     setMap(snapshot(game));
-  }, [clear]);
+  }, [clear,syncSound]);
   const change = useCallback(() => {
     const game = gameRef.current;
+    if(game.ultimateLeft>0)return;
     game.hero = 1 - game.hero;
     setMap(snapshot(game));
   }, []);
@@ -76,27 +141,37 @@ export default function Island() {
     stop.current();
     try {
       const scene = renderer(gl);
+      frameMeter.current.reset();
       let last = 0,
         hud = 0,
         id = 0;
       function frame(now: number) {
         const game = gameRef.current;
-        const dt = Math.min(0.05, (now - last) / 1000);
+        const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
         if (!game.paused || !last) {
           game.update(dt);
-          scene.draw(game);
+          scene.draw(game,viewSize.current);
+          const alpha=ultimateHudOpacity(game.ultimateLeft);
+          if(alpha!==lastHudOpacity.current){hudOpacity.setValue(alpha);lastHudOpacity.current=alpha;}
+          if(diagnosticsRef.current&&!game.paused){
+            const sample=frameMeter.current.frame(now);
+            if(sample)setFrameStats(sample);
+          }
           if (now - hud > 105) {
             hud = now;
+            const enemyMap=enemyMarkerSnapshot(game.enemies);
             setMap((prev) =>
+              prev.enemyMapKey===enemyMap.enemyMapKey &&
               prev.x === game.x &&
               prev.z === game.z &&
               prev.yaw === game.yaw &&
-              prev.collected === game.collected
+              prev.collected === game.collected && prev.hp === game.hp && prev.defeated===game.defeated && prev.dash===(game.dashUsed && game.air || game.dashCooldown>0) && prev.combo===(game.attackLeft>0?game.combo:0) && prev.gliding===game.gliding && prev.current===game.inCurrent && prev.charge===game.charge && prev.ultimate===(game.ultimateLeft>0) && prev.cinematic===(game.ultimateLeft>cinematicLeft)&&prev.skillCooldown===Math.ceil(game.skillCooldown)&&prev.skillActive===(game.skillLeft>0)&&prev.heavyActive===(game.heavyLeft>0||game.heavyQueued)&&prev.queued===game.queuedAction&&prev.counter===(game.counterMode||game.time<=game.counterUntil)&&prev.shadows===game.shadowStatus()
                 ? prev
-                : snapshot(game),
+                : snapshot(game,enemyMap),
             );
           }
         }
+        syncSound(game);
         last = now;
         id = requestAnimationFrame(frame);
       }
@@ -104,6 +179,8 @@ export default function Island() {
       stop.current = () => {
         cancelAnimationFrame(id);
         scene.dispose();
+        if(ultimatePlayer.current)ultimateAudio.stop(ultimatePlayer.current);
+        strokeAudio.stop(strokePlayers.current);
       };
       setReady(true);
     } catch (error) {
@@ -119,12 +196,17 @@ export default function Island() {
       if (state !== 'active' && !game.paused) pause();
     });
     const key = (e: KeyboardEvent) => {
-      if (e.type === 'keyup') game.keys.delete(e.code);
+      if (e.type === 'keyup') {game.keys.delete(e.code);if(e.code==='KeyF')game.releaseAttack();}
       else if (!e.repeat) {
         if (e.code === 'Escape') pause();
         if (game.paused) return;
         game.keys.add(e.code);
-        if (e.code === 'Space') game.jump();
+        if (e.code === 'Space') {e.preventDefault();game.jump();}
+        if(e.code==='KeyQ') game.dash();
+        if(e.code==='KeyF') game.pressAttack();
+        if(e.code==='KeyV') game.heavyAttack();
+        if(e.code==='KeyR') game.ultimate();
+        if(e.code==='KeyC') game.skill();
         if (e.code === 'KeyE') change();
       }
     };
@@ -153,36 +235,37 @@ export default function Island() {
         r = Math.max(40, Math.hypot(dx, dy));
       game.stickX = dx / r;
       game.stickY = dy / r;
+      game.run = Math.hypot(dx,dy)>68;
       setStick({ x: (dx * 37) / r, y: (dy * 37) / r });
     } else if (f.kind === 'camera') {
-      game.yaw -= (x - f.x) * 0.006;
-      game.pitch = clamp(game.pitch - (y - f.y) * 0.005, -0.12, 1.02);
+      const camera = dragCamera(game.yaw, game.pitch, x - f.x, y - f.y, cameraInvertedRef.current);
+      game.yaw = camera.yaw;
+      game.pitch = camera.pitch;
     }
     f.x = x;
     f.y = y;
   }
   function down(id: number, x: number, y: number) {
     const game = gameRef.current;
-    if (game.paused) return;
+    if (game.paused || fingers.current.has(id)) return;
     const near = (a: number, b: number, r: number) => Math.hypot(x - a, y - b) < r;
-    if (near(w - right - 81, top + 22, 30)) {
-      pause();
-      return;
-    }
-    if (near(w - right - 28, top + 88, 35)) {
-      change();
-      return;
-    }
+    // The first contact owns a held control until it is released.
+    // Extra contacts on that control are ignored rather than overwriting
+    // the stick, duplicating a combo tap, or releasing another finger.
+    const claimed=(kind:Finger['kind'])=>Array.from(fingers.current.values()).some(f=>f.kind===kind);
     if (near(jx, jy, 45)) {
+      if(claimed('jump'))return;
       game.jump();
+      game.jumpHeld=true;
+      fingers.current.set(id,{kind:'jump',x,y});
       return;
     }
+    if(near(ux,uy,32)){game.ultimate();return;}
+    if(near(kx,ky,30)){game.skill();return;}
+    if(near(ax,ay,36)){if(claimed('attack'))return;game.pressAttack();fingers.current.set(id,{kind:'attack',x,y});return;}
+    if(near(sx,sy,36)){game.dash();return;}
     let kind: Finger['kind'] = 'camera';
-    if (near(sx, sy, 39)) {
-      kind = 'sprint';
-      game.run = true;
-      setSprint(true);
-    } else if (near(cx, cy, 88)) kind = 'move';
+    if (near(cx, cy, 88)) {if(claimed('move'))return;kind = 'move';}
     fingers.current.set(id, { kind, x, y });
     move(id, x, y);
   }
@@ -192,12 +275,11 @@ export default function Island() {
     fingers.current.delete(id);
     if (kind === 'move') {
       game.stickX = game.stickY = 0;
+      game.run=false;
       setStick({ x: 0, y: 0 });
     }
-    if (kind === 'sprint') {
-      game.run = false;
-      setSprint(false);
-    }
+    if(kind==='jump') game.jumpHeld=false;
+    if(kind==='attack')game.releaseAttack();
   }
   const touches = (fn: typeof move) => (e: GestureResponderEvent) => {
     for (const t of e.nativeEvent.changedTouches) fn(t.identifier, t.pageX, t.pageY);
@@ -219,25 +301,35 @@ export default function Island() {
           onTouchEnd: (e) => touches(up)(e),
           onTouchCancel: clear,
         };
+  // The HUD is a separate touch target, not a circle guessed from screen
+  // coordinates. Act on contact, even if a camera/joystick finger is active.
+  // Pressable's activation remains a fallback for keyboard/assistive input.
+  function hudDirect(kind:'pause'|'hero') {
+    if(gameRef.current.paused || (kind==='hero'&&gameRef.current.ultimateLeft>0))return;
+    hudContact.current[kind]={active:true,at:Date.now()};
+    if(kind==='pause')pause();else change();
+  }
+  function hudEnd(kind:'pause'|'hero') {
+    if(hudContact.current[kind].active)hudContact.current[kind]={active:false,at:Date.now()};
+  }
+  function hudFallback(kind:'pause'|'hero') {
+    const contact=hudContact.current[kind];
+    if(contact.active||Date.now()-contact.at<650||gameRef.current.paused)return;
+    if(kind==='pause')pause();else change();
+  }
   return (
     <View style={styles.root}>
       <GLView key={revision} style={StyleSheet.absoluteFill} msaaSamples={2} onContextCreate={init} />
-      {ready && (
-        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-          <View style={{ position: 'absolute', top, left, width: mapSize, height: mapSize }}>
+      {ready && !map.cinematic && (
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill,{opacity:hudOpacity}]}>
+          <View accessibilityLabel={'Миникарта. Живых духов: '+map.enemyMarkers.length} style={{ position: 'absolute', top, left, width: mapSize, height: mapSize }}>
             <MapArt {...map} />
           </View>
           <View style={[styles.gems, { left: left + mapSize + 10, top: top + 4 }]}>
             <Gem />
             <Text style={styles.count}>
-              {count} / {gems.length}
+              {count} / {crystalPositions.length}
             </Text>
-          </View>
-          <View style={[styles.button, { right: right + 59, top, width: 44, height: 44 }]}>
-            <ButtonIcon kind="pause" />
-          </View>
-          <View style={{ position: 'absolute', right, top: top + 60, width: 56, height: 56 }}>
-            <Portrait index={1 - map.hero} />
           </View>
           <View style={[styles.joy, { left: cx - 57, top: cy - 57 }]}>
             {[0, 90, 180, 270].map((deg) => (
@@ -255,28 +347,96 @@ export default function Island() {
           </View>
           <View style={[styles.button, { left: jx - 38, top: jy - 38, width: 76, height: 76 }]}>
             <ButtonIcon kind="jump" />
+            <Text style={styles.controlLabel}>Прыжок</Text>
+            {map.queued==='jump'&&<View pointerEvents="none" testID="queued-jump" style={styles.queuedBadge}/>}
           </View>
           <View
             style={[
               styles.button,
               { left: sx - 30, top: sy - 30, width: 60, height: 60 },
-              sprint && styles.active,
+              map.dash && styles.cooldown,
             ]}
           >
-            <ButtonIcon kind="sprint" />
+            <ButtonIcon kind="wind" />
+            <Text style={styles.controlLabel}>Рывок</Text>
+            {map.queued==='dash'&&<View pointerEvents="none" testID="queued-dash" style={styles.queuedBadge}/>}
           </View>
-          {count === gems.length && (
+          <View style={[styles.button, {left:ax-35,top:ay-35,width:70,height:70}, (map.combo===4||map.heavyActive||map.counter) && styles.active]}>
+            <ButtonIcon kind="attack" />
+            <Text style={styles.controlLabel}>{map.counter?'Ответ':map.heavyActive||map.queued==='heavy'?'Силовой':'Удар'}</Text>
+            {(map.queued==='normal'||map.queued==='heavy')&&<View pointerEvents="none" testID="queued-attack" style={styles.queuedBadge}/>}
+          </View>
+          <View style={[styles.button,{left:ux-31,top:uy-31,width:62,height:62},map.charge===3?styles.ultimate:styles.cooldown]}>
+            <ButtonIcon kind="ultimate"/><Text style={styles.controlLabel}>{map.charge===3?'Разрез':map.charge+'/3'}</Text>
+            {map.queued==='ultimate'&&<View pointerEvents="none" testID="queued-ultimate" style={styles.queuedBadge}/>}
+          </View>
+          <View style={[styles.button,{left:kx-28,top:ky-28,width:56,height:56},map.skillCooldown>0?styles.cooldown:map.skillActive?styles.active:null]}>
+            <ButtonIcon kind="sigil"/><Text style={styles.controlLabel}>{map.skillCooldown>0?map.skillCooldown+'с':'Печать'}</Text>
+            {map.queued==='skill'&&<View pointerEvents="none" testID="queued-skill" style={styles.queuedBadge}/>}
+          </View>
+          {map.ultimate?<Text style={[styles.ultimateTitle,{top:top+12,alignSelf:'center'}]}>РАСКОЛ НЕБА</Text>:null}
+          <View style={[styles.vitals,{left:left+mapSize+10,top:top+45}]}>
+            <Text style={styles.hearts}>{'♥'.repeat(map.hp)}<Text style={{color:'#ffffff55'}}>{'♥'.repeat(5-map.hp)}</Text></Text>
+            <Text style={styles.status}>Духи {map.defeated}/6 {map.combo>0 ? ' · Комбо '+map.combo : ''}</Text>
+            <View style={styles.shadowHeader}>
+              <Text style={styles.status}>Тени</Text>
+              <Text style={styles.shadowCount}>{[0,1,2].filter(v=>((map.shadows>>(v*6))&32)!==0).length}/3</Text>
+            </View>
+            <View style={styles.shadowRow} accessibilityLabel="Тени меча: фиолетовая, синяя и зелёная. Пунктирная рамка — вне радиуса возврата.">
+              {[0,1,2].map(variant=>{
+                const state=(map.shadows>>(variant*6))&63,remaining=state&31,reachable=(state&32)!==0;
+                const color=['#c2a6ff','#80cfff','#9affca'][variant];
+                return <View key={variant} style={[styles.shadowSlot,{opacity:remaining>0?(reachable?1:.64):.45}]}>
+                  <ShadowSigil variant={variant} active={remaining>0} reachable={reachable}/>
+                  <View style={styles.shadowTrack}><View style={{width:22*remaining/18,height:2,backgroundColor:color,borderRadius:1}}/></View>
+                </View>;
+              })}
+            </View>
+          </View>
+          {map.current||map.gliding ? <Text style={[styles.windHint,{bottom:bottom+8,alignSelf:'center'}]}>{map.current?'Восходящий поток':'Парение'}</Text>:null}
+          {count === crystalPositions.length && (
             <Text style={[styles.win, { top: top + mapSize + 8, left }]}>Все кристаллы собраны!</Text>
           )}
-        </View>
+        </Animated.View>
       )}
+      {ready&&diagnostics&&!map.paused?(
+        <View pointerEvents="none" style={[styles.frameBox,{top:top+3}]}>
+          <Text style={styles.frameValue}>{frameStats?frameStats.rate+' кадр/с · '+frameStats.p95+' мс P95':'Замер цикла…'}</Text>
+          <Text style={styles.frameNote}>Интервалы цикла · {map.quality==='high'?'Высокое':'Сбаланс.'}</Text>
+        </View>
+      ):null}
       <View
-        style={[StyleSheet.absoluteFill, Platform.OS === 'web' && { touchAction: 'none' }]}
+        style={[StyleSheet.absoluteFill, Platform.OS === 'web' && ({ touchAction: 'none' } as ViewStyle)]}
         {...input}
       />
+      {ready && !map.cinematic && !map.paused && (
+        <>
+          <Pressable accessibilityRole="button" accessibilityLabel="Настройки"
+            pressRetentionOffset={16}
+            style={[styles.hudTarget,{right:right+49,top:top-10,width:64,height:64}]}
+            onPointerDown={Platform.OS==='web'?e=>{if(e.nativeEvent.button===0)hudDirect("pause");}:undefined}
+            onTouchStart={Platform.OS!=='web'?()=>hudDirect("pause"):undefined}
+            onPointerUp={()=>hudEnd("pause")} onPointerCancel={()=>hudEnd("pause")}
+            onTouchEnd={()=>hudEnd("pause")} onTouchCancel={()=>hudEnd("pause")}
+            onPressOut={()=>hudEnd("pause")} onPress={()=>hudFallback("pause")}>
+            {({pressed})=><Animated.View pointerEvents="none" style={[styles.button,{position:'relative',width:44,height:44,opacity:hudOpacity},pressed&&styles.hudPressed]}><ButtonIcon kind="pause" /></Animated.View>}
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Сменить персонажа"
+            accessibilityState={{disabled:map.ultimate}} disabled={map.ultimate}
+            pressRetentionOffset={16}
+            style={[styles.hudTarget,{right:right-10,top:top+50,width:76,height:76}]}
+            onPointerDown={Platform.OS==='web'?e=>{if(e.nativeEvent.button===0)hudDirect("hero");}:undefined}
+            onTouchStart={Platform.OS!=='web'?()=>hudDirect("hero"):undefined}
+            onPointerUp={()=>hudEnd("hero")} onPointerCancel={()=>hudEnd("hero")}
+            onTouchEnd={()=>hudEnd("hero")} onTouchCancel={()=>hudEnd("hero")}
+            onPressOut={()=>hudEnd("hero")} onPress={()=>hudFallback("hero")}>
+            {({pressed})=><Animated.View pointerEvents="none" style={[{width:56,height:56,opacity:hudOpacity},pressed&&styles.hudPressed]}><Portrait index={1-map.hero} /></Animated.View>}
+          </Pressable>
+        </>
+      )}
       {(!ready || failed || map.paused) && (
         <View style={styles.veil}>
-          <View style={styles.card}>
+          <View style={[styles.card,small&&{gap:4,padding:10,maxWidth:440}]}>
             <Gem />
             <Text style={styles.title}>Остров ветров</Text>
             {failed ? (
@@ -286,6 +446,7 @@ export default function Island() {
                   style={styles.cta}
                   onPress={() => {
                     setFailed(false);
+                    setReady(false);
                     restart((v) => v + 1);
                   }}
                 >
@@ -297,20 +458,52 @@ export default function Island() {
             ) : (
               <>
                 <Text style={styles.text}>
-                  {heroes[map.hero].name} · Кристаллы {count} / {gems.length}
+                  {heroes[map.hero].name} · Кристаллы {count} / {crystalPositions.length}
                 </Text>
-                <Text style={styles.text}>
+                <Text style={[styles.text,small&&{fontSize:12,lineHeight:16}]}>
                   {Platform.OS === 'web'
-                    ? 'WASD — движение, мышь — обзор. Пробел — прыжок, Shift — бег, E — смена героя.'
-                    : 'Слева — движение, свайп по миру — обзор. Удерживай кнопку бега для ускорения. Нажми на портрет, чтобы сменить героя.'}
+                    ? 'WASD — движение, пробел — прыжок (держи для парения), Q — рывок (в последний момент открывает «Ответ»), F — комбо / удар с воздуха, удерживай F или V — силовой, C — печать, R — разрез, E — герой. Духи — фиолетовые метки.'
+                    : 'Слева — движение, свайп — обзор. Удерживай прыжок для парения. Рывок преодолевает пропасти, уклонение перед ударом врага открывает «Ответ». Удерживай атаку для силового выпада; Печать и четвёртая атака тоже призывают тени меча, а удар с воздуха возвращает их. Духи — фиолетовые метки на карте. Попадания заряжают разрез.'}
                 </Text>
+                <View style={styles.qualityGroup}>
+                  <Text style={styles.qualityTitle}>Качество графики</Text>
+                  <View style={styles.qualityRow}>
+                    {(['balanced','high'] as const).map((quality) => (
+                      <Pressable key={quality} accessibilityRole="button" accessibilityState={{selected:map.quality===quality}}
+                        style={[styles.qualityOption,map.quality===quality&&styles.qualitySelected]}
+                        onPress={()=>{gameRef.current.quality=quality;frameMeter.current.reset();setFrameStats(undefined);setMap(snapshot(gameRef.current));}}>
+                        <Text style={[styles.qualityLabel,map.quality===quality&&styles.qualitySelectedLabel]}>
+                          {quality==='high'?'Высокое':'Сбаланс.'}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                  <View style={styles.settingToggles}>
+                  <Pressable accessibilityRole="switch" accessibilityLabel="Счётчик FPS (цикл)" accessibilityState={{checked:diagnostics}} aria-checked={diagnostics} style={styles.diagnosticToggle}
+                    onPress={()=>{const enabled=!diagnosticsRef.current;diagnosticsRef.current=enabled;frameMeter.current.reset();setFrameStats(undefined);setDiagnostics(enabled);}}>
+                    <Text style={styles.diagnosticText}>Счётчик FPS (цикл) · {diagnostics?'ВКЛ':'ВЫКЛ'}</Text>
+                    <View style={[styles.diagnosticDot,diagnostics&&styles.diagnosticDotOn]}/>
+                  </Pressable>
+                  <Pressable accessibilityRole="switch" accessibilityLabel="Инверсия камеры" accessibilityState={{checked:cameraInverted}} aria-checked={cameraInverted} style={styles.diagnosticToggle}
+                    onPress={()=>{const value=!cameraInvertedRef.current;cameraInvertedRef.current=value;setCameraInverted(value);saveCameraInversion(value);}}>
+                    <Text style={styles.diagnosticText}>Инверсия камеры · {cameraInverted?'ВКЛ':'ВЫКЛ'}</Text>
+                    <View style={[styles.diagnosticDot,cameraInverted&&styles.diagnosticDotOn]}/>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Громкость эффектов" style={styles.diagnosticToggle}
+                    onPress={()=>{const value=soundLevelRef.current===1?.5:soundLevelRef.current===.5?0:1;soundLevelRef.current=value;setSoundLevel(value);saveSoundLevel(value);syncSound(gameRef.current,value);}}>
+                    <Text style={styles.diagnosticText}>Эффекты · {soundLevel===0?'ВЫКЛ':Math.round(soundLevel*100)+'%'}</Text>
+                    <View style={[styles.diagnosticDot,soundLevel>0&&styles.diagnosticDotOn]}/>
+                  </Pressable>
+                  </View>
+                </View>
                 <Pressable style={styles.cta} onPress={pause}>
                   <Text style={styles.label}>Продолжить</Text>
                 </Pressable>
                 <Pressable
                   hitSlop={8}
                   onPress={() => {
-                    Object.assign(gameRef.current, new Game());
+                    const quality=gameRef.current.quality;
+                    Object.assign(gameRef.current, new Game(), {quality});
                     clear();
                     setMap(snapshot(gameRef.current));
                   }}
@@ -376,7 +569,25 @@ const styles = StyleSheet.create({
     borderColor: '#fff9e2d9',
     backgroundColor: '#13274375',
   },
+  hudTarget:{position:'absolute',alignItems:'center',justifyContent:'center'},
+  hudPressed:{opacity:.72,transform:[{scale:.95}]},
   active: { backgroundColor: '#ffa624bc' },
+  queuedBadge:{position:'absolute',top:3,right:5,width:9,height:9,borderRadius:6,borderWidth:1,borderColor:'#fff9e2',backgroundColor:'#ffc267',shadowColor:'#fff5ca',shadowRadius:4,shadowOpacity:.85},
+  cooldown:{opacity:.46},
+  ultimate:{backgroundColor:"#219f9bdb",borderColor:"#eeffd4",borderWidth:3},
+  ultimateTitle:{position:"absolute",fontSize:21,fontWeight:"900",letterSpacing:2,color:"#fffbe2",textShadowColor:"#116879",textShadowRadius:10},
+  controlLabel:{color:'#fff',fontSize:10,fontWeight:'700',position:'absolute',bottom:6},
+  vitals:{position:'absolute',backgroundColor:'#132f51aa',borderRadius:12,paddingHorizontal:9,paddingVertical:4},
+  hearts:{color:'#ffe2a8',fontSize:17,fontWeight:'700'},
+  status:{color:'#fff',fontSize:11,fontWeight:'600'},
+  shadowHeader:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginTop:5,borderTopWidth:1,borderTopColor:'#ffffff30',paddingTop:3},
+  shadowCount:{color:'#e6fff6',fontSize:10,fontWeight:'700'},
+  shadowRow:{flexDirection:'row',gap:5,alignItems:'center',justifyContent:'space-between',marginTop:2},
+  shadowSlot:{alignItems:'center',width:24},
+  shadowTrack:{height:2,width:22,backgroundColor:'#ffffff25',borderRadius:1,overflow:'hidden'},
+
+  windHint:{position:'absolute',backgroundColor:'#164959ca',borderColor:'#b9ffef',borderWidth:1,borderRadius:18,padding:7,color:'#e6fff6',fontWeight:'700'},
+
   win: {
     position: 'absolute',
     color: 'white',
@@ -393,10 +604,10 @@ const styles = StyleSheet.create({
   },
   card: {
     alignItems: 'center',
-    gap: 12,
+    gap: 8,
     width: '90%',
     maxWidth: 380,
-    padding: 20,
+    padding: 14,
     borderRadius: 25,
     backgroundColor: '#153351f5',
     borderWidth: 1,
@@ -404,6 +615,21 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: 25, fontWeight: '700', color: '#fff6da' },
   text: { textAlign: 'center', color: '#eff9ff', fontSize: 15, lineHeight: 21 },
+  frameBox:{position:'absolute',alignSelf:'center',paddingHorizontal:10,paddingVertical:5,borderRadius:9,backgroundColor:'#091f36d9',borderWidth:1,borderColor:'#9cc2d977',alignItems:'center'},
+  frameValue:{fontSize:12,fontWeight:'700',color:'#f9edc3'},
+  frameNote:{fontSize:9,color:'#d2e7fb'},
+  settingToggles:{flexDirection:'row',flexWrap:'wrap',justifyContent:'center',alignItems:'center',gap:2},
+  diagnosticToggle:{flexDirection:'row',alignItems:'center',gap:7,paddingVertical:3,paddingHorizontal:9},
+  diagnosticText:{fontSize:12,color:'#d2e7fb',fontWeight:'600'},
+  diagnosticDot:{width:8,height:8,borderRadius:4,backgroundColor:'#647b98'},
+  diagnosticDotOn:{backgroundColor:'#9affca'},
+  qualityGroup: { width: '100%', gap: 5, alignItems:'center' },
+  qualityTitle: {fontSize:12,color:'#afc8e4',fontWeight:'600'},
+  qualityRow: {flexDirection:'row',gap:4,borderRadius:12,padding:3,backgroundColor:'#091f36'},
+  qualityOption: {borderRadius:9,paddingHorizontal:13,paddingVertical:7},
+  qualitySelected:{backgroundColor:'#d9eaff'},
+  qualityLabel:{color:'#d2e7fb',fontWeight:'600',fontSize:13},
+  qualitySelectedLabel:{color:'#183451'},
   cta: { backgroundColor: '#ffe4a8', borderRadius: 30, paddingHorizontal: 32, paddingVertical: 11 },
   label: { color: '#183451', fontSize: 17, fontWeight: '700' },
   reset: { color: '#d2e7fb', fontWeight: '600' },
