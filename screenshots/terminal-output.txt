@@ -1,0 +1,80 @@
+Script started on 2026-12-23 09:17:23+01:00 [COMMAND="npx expo export --platform web" <not executed on terminal>]
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+Using src/app as the root directory for Expo Router.
+React Compiler enabled
+Starting Metro Bundler
+
+Server rendering is enabled. Learn more: https://docs.expo.dev/router/web/server-rendering/
+| (node:20) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+| (node:20) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+| (node:20) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+| (node:20) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+| (node:20) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+| (node:20) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+Web Bundled 17593ms node_modules/expo-router/entry.js (1325 modules)
+λ Bundled 18789ms node_modules/expo/node_modules/@expo/cli/node_modules/@expo/router-server/node/render.js (1361 modules)
+λ Bundled 177ms node_modules/expo/node_modules/@expo/cli/node_modules/@expo/router-server/node/render.js (1 module)
+
+› Assets (40):
+assets/audio/charged-gather.57f4f1f15f4a0d4721e05b2575c97279.mp3 (13KB)
+assets/audio/charged-release.4ec71b0c26ad9916a531258712cf49ae.mp3 (21KB)
+assets/audio/counter-gather.b9aa2331af873e6998b300b79ef1eb9e.mp3 (11KB)
+assets/audio/counter-release.0108aef39dac31daf7b3e5e80ed66341.mp3 (19KB)
+assets/audio/dodge-perfect.d36b6076f606b4a945c7334e36a1d284.mp3 (8.2KB)
+assets/audio/plunge-dive.494f3937bb58a1924339ec577e290a54.mp3 (17KB)
+assets/audio/plunge-impact.dfabbb6e846b68fb6da3d521e9ad7878.mp3 (20KB)
+assets/audio/recall-impact.b70a0dac8f0f6c71e0d8286e86d33238.mp3 (18KB)
+assets/audio/seal-gather.7f325335f6384a6ae87797e4930b8d7e.mp3 (15KB)
+assets/audio/seal-impact.a3d865dc6f7fbb6e607580c96192624d.mp3 (22KB)
+assets/audio/slash-1.31881027f98dfd34bd0605fb9bbb0769.mp3 (18KB)
+assets/audio/slash-2.c4c43c17e3ee6b1e850317b64cd4546b.mp3 (15KB)
+assets/audio/slash-3.fc87708d10b5496d11204c792fde9f94.mp3 (32KB)
+assets/audio/slash-4.ae4e2210783c6396895aac6463c0dfec.mp3 (28KB)
+assets/audio/ultimate-v1.8b145f60411994700bfd8bcb65f7fb06.mp3 (122KB)
+assets/images/expo-badge-white.02efb8472f161bcf8afc8c8489a28fca.png (4.1KB)
+assets/images/expo-badge.6b0da8ec880685d1bd053c0f5ea9d09d.png (4.1KB)
+assets/images/react-logo.d883906de993aa65bf0ef0d1bc2ff6ad.png (3 variations | 14KB)
+assets/images/tutorial-web.c62d22797f3002396754d8cc55b0ae1a.png (59KB)
+node_modules/@expo-google-fonts/material-symbols/400Regular/MaterialSymbols_400Regular.57df64aad91e951e770d006dcdcc701a.ttf (977KB)
+node_modules/expo-router/assets/arrow_down.017bc6ba3fc25503e5eb5e53826d48a8.png (9.5KB)
+node_modules/expo-router/assets/error.d1ea1496f9057eb392d5bbf3732a61b7.png (469B)
+node_modules/expo-router/assets/file.19eeb73b9593a38f8e9f418337fc7d10.png (138B)
+node_modules/expo-router/assets/forward.d8b800c443b8972542883e0b9de2bdc6.png (188B)
+node_modules/expo-router/assets/pkg.ab19f4cbc543357183a20571f68380a3.png (364B)
+node_modules/expo-router/assets/react-navigation/elements/back-icon-mask.0a328cd9c1afd0afe8e3b1ec5165b1b4.png (653B)
+node_modules/expo-router/assets/react-navigation/elements/back-icon.35ba0eaec5a4f5ed12ca16fabeae451d.png (207B)
+node_modules/expo-router/assets/react-navigation/elements/clear-icon.c94f6478e7ae0cdd9f15de1fcb9e5e55.png (4 variations | 425B)
+node_modules/expo-router/assets/react-navigation/elements/close-icon.808e1b1b9b53114ec2838071a7e6daa7.png (4 variations | 235B)
+node_modules/expo-router/assets/react-navigation/elements/search-icon.286d67d3f74808a60a78d3ebf1a5fb57.png (928B)
+node_modules/expo-router/assets/sitemap.412dd9275b6b48ad28f5e3d81bb1f626.png (465B)
+node_modules/expo-router/assets/unmatched.20e71bdf79e3a97bf55fd9e164041578.png (4.8KB)
+
+› web bundles (9):
+_expo/server/render.js (2.7MB)
+_expo/server/render.js.map (3.5MB)
+_expo/static/css/global-87fd0564cfa78f37afcb8d7603e15d75.css (397B)
+_expo/static/js/web/__common-bcec913a0054d55b72155c8f700c0c2f.js (28KB)
+_expo/static/js/web/__expo-metro-runtime-6e3724ee93cf01d4fc4eda69f1d718fc.js (3.8KB)
+_expo/static/js/web/_layout-8d5a7148a2581ead1ff6e59a8a3e0f4c.js (437B)
+_expo/static/js/web/entry-1a6dc58f088c5937827019c4acfe8798.js (1.1MB)
+_expo/static/js/web/explore-913d30b2f8c35eaf73763dfc29d14574.js (885KB)
+_expo/static/js/web/index-0a5bf5ddae52102235ffb5e07f9ee792.js (415KB)
+
+› Files (2):
+_expo/routes.json (1.9KB)
+favicon.ico (15KB)
+
+Exported: dist
+
+Script done on 2026-12-23 09:17:45+01:00 [COMMAND_EXIT_CODE="0"]
+
+Script started on 2026-12-23 09:17:45+01:00 [COMMAND="npx expo serve --port 8184" <not executed on terminal>]
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+Starting server in ExpoThing/dist
+Server running at http://localhost:8184
