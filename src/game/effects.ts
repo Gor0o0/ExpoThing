@@ -5,6 +5,7 @@ import { drawStorm } from './storm';
 import { drawStroke } from './duel';
 import { plungeColumn, plungeCharge, launchGlyphs, recallShadow, recallCrest, shadowSword, incomingSealBlade, type RecallCharge } from './dive';
 import { effectGroundY } from './placement';
+import { height } from './island';
 import { ray, flare as starFlare, splinter } from './light';
 
 export { effectGroundY } from './placement';
@@ -21,7 +22,7 @@ export function effectPosition(e:WindEvent,t:number):Point{
 const lerp=(a:Point,b:Point,t:number):Point=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
 const delta=(a:Point,b:Point)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 const noise=(n:number)=>{const a=Math.sin(n*127.1+41.7)*43758.5453;return a-Math.floor(a);};
-type Sample={time:number;chain:number;a:Point;b:Point;};
+type Sample={time:number;chain:number;a:Point;b:Point;weight?:number;};
 
 // Smooth cross-section with a luminous core. We store the opacity in the
 // existing mesh weight channel consumed by the wind shader.
@@ -239,6 +240,137 @@ export function sealForkBeat(age:number,k:number){
   const head=smooth(a/.10),tail=smooth((a-.16)/.23);
   return {head,tail,power:smooth(a/.036)*(1-smooth((a-.17)/.23)),drift:Math.max(0,a)};
 }
+// A short crest of curled air unfolds from each already-existing corner
+// discharge. These are transient wind ornaments, not extra summon swords:
+// they stay at the field corners and disappear with the impact.
+export function sealCrestBeat(age:number,k:number){
+  const a=age-.073-.016*k;
+  const open=smooth(a/.115),spread=.30+.70*open;
+  const power=smooth(a/.065)*(1-smooth((a-.16)/.23));
+  const lift=.12+.34*smooth(a/.28);
+  return {open,spread,power,lift};
+}
+export function sealWindCrests(m:Mesh,e:WindEvent,age:number){
+  if(e.kind!=='skillburst'||age<0||age>=.52)return;
+  const field=sealFieldBeat(age),F:Point=[Math.sin(e.angle),0,Math.cos(e.angle)],R:Point=[Math.cos(e.angle),0,-Math.sin(e.angle)];
+  for(let k=0;k<4;k++){
+    const b=sealCrestBeat(age,k);if(b.power<.004)continue;
+    const a=Math.PI*.25+k*TAU/4,rad=field.radius*.94;
+    const N:Point=[R[0]*Math.cos(a)+F[0]*Math.sin(a),0,R[2]*Math.cos(a)+F[2]*Math.sin(a)];
+    const T:Point=[-N[2],0,N[0]];
+    const ox=e.x+N[0]*rad,oz=e.z+N[2]*rad,base=2.10+1.45*field.rise+b.lift;
+    // Two asymmetric, twisted ribbons unfurl from a single slender root.
+    // The bright outer lobe turns inward as it rises; transparent tips
+    // roll off the crest instead of terminating as flat opaque polygons.
+    for(const side of [-1,1]){
+      const scale=(side===1?1.0:.78)*(.92+.12*Math.sin(k*2.7));
+      const length=(1.74+.42*scale)*b.spread,up=(.78+.22*scale)*b.spread;
+      const path=(q:number,w:number):Point=>{
+        const tip=smooth((q-.68)/.32),x=side*length*(q+.36*Math.sin(Math.PI*q)-.45*tip);
+        const h=base+up*(.44*q+.79*Math.sin(Math.PI*q*.93))-.18*tip;
+        const curl=.33*Math.sin(q*Math.PI*1.25)+.38*tip;
+        const twist=side*(.35+q*1.8);
+        return [ox+T[0]*(x+w*.21)+N[0]*(curl+w*Math.sin(twist)),
+          effectGroundY(e,ox,oz,h+w*Math.cos(twist)),
+          oz+T[2]*(x+w*.21)+N[2]*(curl+w*Math.sin(twist))];
+      };
+      const width=(q:number)=>(.07+.45*Math.sin(Math.PI*q)**.67)*b.spread*(.68+.32*smooth(q/.60));
+      const mask=(q:number)=>b.power*(.35+.65*Math.sin(Math.PI*q)**.48)*(1-.78*smooth((q-.85)/.15));
+      for(let j=0;j<20;j++){
+        const u=j/20,v=(j+1)/20,wu=width(u),wv=width(v),fu=mask(u),fv=mask(v);
+        const A=path(u,-wu),B=path(v,-wv),C=path(u,0),D=path(v,0),E=path(u,wu),G=path(v,wv);
+        quad(m,A,B,D,C,0x7763dc,0xc0adff,fu*.16,fv*.16,fv*.95,fu*.95);
+        quad(m,C,D,G,E,0xb7a6ff,0x6a8ee9,fu*.95,fv*.95,fv*.12,fu*.12);
+        ray(m,E,G,.018,.018,fu*.68,fv*.68,0x9a8dff,0xefecff,2.7);
+      }
+    }
+  }
+}
+// The four low forks carry a brief faceted spine up to the curling air
+// crests. Two open pressure windows unfold from each rib; the voids are
+// actual missing geometry, not painted dark rectangles over the world.
+export function sealSpineBeat(age:number,k:number){
+  const a=age-.030-.014*k;
+  const head=smooth(a/.10),tail=smooth((a-.26)/.23);
+  const power=smooth(a/.045)*(1-smooth((a-.24)/.28));
+  return {head,tail,power,open:smooth((a-.055)/.13)};
+}
+export function sealSpines(m:Mesh,e:WindEvent,age:number){
+  if(e.kind!=='skillburst'||age<0||age>=.60)return;
+  const field=sealFieldBeat(age),F:Point=[Math.sin(e.angle),0,Math.cos(e.angle)],R:Point=[Math.cos(e.angle),0,-Math.sin(e.angle)];
+  for(let k=0;k<4;k++){
+    const b=sealSpineBeat(age,k);if(b.power<.004)continue;
+    const a=Math.PI*.25+k*TAU/4,rad=field.radius,N:Point=[R[0]*Math.cos(a)+F[0]*Math.sin(a),0,R[2]*Math.cos(a)+F[2]*Math.sin(a)];
+    const T:Point=[-N[2],0,N[0]],base=2.10+1.45*field.rise+sealCrestBeat(age,k).lift;
+    const handed=k%2?-1:1;
+    const point=(q:number,w:number,depth=0):Point=>{
+      const shift=handed*.22*Math.sin(q*TAU)*Math.sin(q*Math.PI),r=rad*(1-.06*q)+depth;
+      const roll=.45*Math.sin(q*Math.PI)+handed*.28;
+      const x=e.x+N[0]*(r+w*Math.sin(roll))+T[0]*(shift+w*Math.cos(roll));
+      const z=e.z+N[2]*(r+w*Math.sin(roll))+T[2]*(shift+w*Math.cos(roll));
+      return [x,effectGroundY(e,x,z,.22+(base-.22)*q),z];
+    };
+    const alpha=(q:number)=>b.power*smooth((b.head-q+.11)/.17)*smooth((q-b.tail+.12)/.20);
+    // Three slender tapering links between the two transparent windows.
+    for(const [lo,hi] of [[0,.19],[.48,.57],[.77,1]]){
+      for(let j=0;j<5;j++){
+        const u=lo+(hi-lo)*j/5,v=lo+(hi-lo)*(j+1)/5,fu=alpha(u),fv=alpha(v);
+        const w=(q:number)=>(.027+.095*Math.sin(Math.PI*q)**.62)*(.57+.43*b.open);
+        const A=point(u,-w(u)),B=point(v,-w(v)),C=point(v,w(v)),D=point(u,w(u));
+        quad(m,A,B,C,D,0x8976e7,0xb7dcff,fu*.70,fv*.70,fv*.57,fu*.57);
+        ray(m,A,B,.019,.016,fu*.89,fv*.89,0x7d92ff,0xe9f7ff,3.2);
+        ray(m,D,C,.016,.014,fu*.77,fv*.77,0x8a79ff,0xdbe5ff,2.7);
+      }
+    }
+    for(const [lo,hi,width] of [[.19,.48,.35],[.57,.77,.24]]){
+      const mid=(lo+hi)*.5,w=width*(.36+.64*b.open);
+      const cross=handed*.045;
+      const outer:readonly [number,number][]=[[lo,0],[mid+cross,w],[hi,0],[mid-cross,-w]];
+      // A real cut-out bevel. A narrow edge catches the light while the
+      // broad surrounding plane stays violet, allowing the world through.
+      const inner=outer.map(([q,s])=>[mid+(q-mid)*.51,s*.49] as [number,number]);
+      for(let j=0;j<4;j++){
+        const n=(j+1)%4,[u,x]=outer[j],[v,y]=outer[n],[iu,ix]=inner[j],[iv,iy]=inner[n];
+        const fu=alpha(u),fv=alpha(v),fiu=alpha(iu),fiv=alpha(iv);
+        const A=point(u,x),B=point(v,y),C=point(iv,iy),D=point(iu,ix);
+        quad(m,A,B,C,D,0x8b83f8,0x5742be,fu*.80,fv*.80,fiv*.55,fiu*.55);
+        ray(m,A,B,.023,.023,fu*.94,fv*.94,0x8d9dff,0xe6faff,3.6);
+        ray(m,D,C,.012,.012,fiu*.71,fiv*.71,0x9ec2ff,0xe0f3ff,2.8);
+        const AA=point(u,x,-.075),BB=point(v,y,-.075);
+        quad(m,A,B,BB,AA,0xb2c6ff,0x6e5bbd,fu*.62,fv*.62,fv*.30,fu*.30);
+      }
+    }
+  }
+}
+// A short, translucent violet pressure surface rises in visibility behind
+// the existing square border. A broad square wave moves outward through
+// the actual terrain, leaving the central summoned blade and character
+// readable. It is not a second hit and has no separate particle event.
+export function sealFloorPulse(age:number){
+  const front=smooth((age-.025)/.23);
+  const power=smooth((age-.025)/.075)*(1-smooth((age-.22)/.36));
+  return {front,power,width:.19+.09*front};
+}
+export function sealFloorSurface(m:Mesh,e:WindEvent,age:number){
+  const q=sealFloorPulse(age),b=sealFieldBeat(age);
+  if(e.kind!=='skillburst'||q.power<.003||b.radius<=0)return;
+  // Avoid a floating filled plane across empty air on small platforms.
+  const centerY=height(e.x,e.z);
+  if(Math.abs(e.y-centerY)>.8)return;
+  const F:Point=[Math.sin(e.angle),0,Math.cos(e.angle)],R:Point=[Math.cos(e.angle),0,-Math.sin(e.angle)],r=b.radius*.707;
+  const n=10;
+  const emit=(i:number,j:number)=>{
+    const u=i/n*2-1,v=j/n*2-1,d=Math.max(Math.abs(u),Math.abs(v));
+    const x=e.x+(R[0]*u+F[0]*v)*r,z=e.z+(R[2]*u+F[2]*v)*r;
+    const phase=Math.exp(-(((d-q.front)/q.width)**2));
+    const fade=smooth((d-.08)/.24)*(1-.32*smooth((d-.89)/.11));
+    const light=q.power*fade*(.085+.30*phase);
+    m.vertex([x,effectGroundY(e,x,z,0)+.16,z],mix(0x3423b5,0x9284fc,phase*.85),light);
+  };
+  for(let i=0;i<n;i++)for(let j=0;j<n;j++){
+    emit(i,j);emit(i+1,j);emit(i+1,j+1);emit(i+1,j+1);emit(i,j+1);emit(i,j);
+  }
+}
 export function sealGroundField(m:Mesh,e:WindEvent,age:number){
   const b=sealFieldBeat(age);if(b.edge<.004)return;
   const F:Point=[Math.sin(e.angle),0,Math.cos(e.angle)],R:Point=[Math.cos(e.angle),0,-Math.sin(e.angle)];
@@ -293,6 +425,42 @@ export function sealGroundField(m:Mesh,e:WindEvent,age:number){
     }
   }
 }
+// Four short descending pressure lances converge on the growing square's
+// own corners. Their heads travel down before the existing rising forks
+// take over: one coherent, world-anchored discharge, not four new summons.
+export function sealDescentBeat(age:number,k:number){
+  const a=age-.005-.012*k;
+  const travel=smooth(a/.155);
+  const power=smooth(a/.031)*(1-smooth((a-.132)/.155));
+  return {travel,power,head:.22+6.70*(1-travel),length:1.55+2.55*Math.sin(travel*Math.PI*.85)};
+}
+export function sealDescendingLances(m:Mesh,e:WindEvent,age:number){
+  if(e.kind!=='skillburst'||age<0||age>=.34)return;
+  const field=sealFieldBeat(age),F:Point=[Math.sin(e.angle),0,Math.cos(e.angle)],R:Point=[Math.cos(e.angle),0,-Math.sin(e.angle)];
+  for(let k=0;k<4;k++){
+    const b=sealDescentBeat(age,k);if(b.power<.004)continue;
+    const a=Math.PI*.25+k*TAU/4;
+    const N:Point=[R[0]*Math.cos(a)+F[0]*Math.sin(a),0,R[2]*Math.cos(a)+F[2]*Math.sin(a)];
+    const T:Point=[-N[2],0,N[0]],r=field.radius;
+    const path=(q:number,w:number):Point=>{
+      const h=b.head+b.length*q,lean=(1-b.travel)*.74+.92*q;
+      const nx=r+lean,off=w+.13*Math.sin(Math.PI*q)*(k%2?1:-1);
+      const x=e.x+N[0]*nx+T[0]*off,z=e.z+N[2]*nx+T[2]*off;
+      return [x,effectGroundY(e,x,z,h),z];
+    };
+    // Tapered cross-section rather than an opaque column. Brightness
+    // is concentrated just above the descending tip; the tail dissolves.
+    for(let i=0;i<8;i++){
+      const u=i/8,v=(i+1)/8;
+      const w=(q:number)=>(.035+.31*Math.sin(Math.PI*q)**.77)*(1-.32*b.travel);
+      const alpha=(q:number)=>b.power*(.95-.68*q)*smooth((q+.045)/.11)*(1-smooth((q-.73)/.27));
+      const fa=alpha(u),fb=alpha(v),A=path(u,0),B=path(v,0),wu=w(u),wv=w(v);
+      quad(m,path(u,-wu),path(v,-wv),B,A,0x6450d8,0xd4eaff,0,0,fb*.91,fa*.91);
+      quad(m,A,B,path(v,wv),path(u,wu),0xe2f3ff,0x7d8af1,fa*.91,fb*.91,0,0);
+      ray(m,A,B,.025,.025,fa,fb,0x8d80ff,0xf5f2ff,4.0);
+    }
+  }
+}
 function sealRelease(m:Mesh,e:WindEvent,t:number){
   const age=t-e.time,u=clamp(age/1.5);if(age<0||u>=1)return;
   const f=smooth(age/.038)*Math.pow(1-u,1.05),R:Point=[Math.cos(e.angle),0,-Math.sin(e.angle)],F:Point=[Math.sin(e.angle),0,Math.cos(e.angle)];
@@ -323,7 +491,11 @@ function sealRelease(m:Mesh,e:WindEvent,t:number){
     edgeLine(m,P(.17,a,.12),P(.32,a+.08,h),.10,strike*.92,0x8c79ff);
     edgeLine(m,P(.52,a,.16),P(.92,a+.2,h*.67),.038,strike*.75,0x5ca7ff);
   }
+  sealDescendingLances(m,e,age);
+  sealFloorSurface(m,e,age);
   sealGroundField(m,e,age);
+  sealSpines(m,e,age);
+  sealWindCrests(m,e,age);
   for(let i=0;i<30;i++){
     const seed=e.id*133+i*31,a=noise(seed)*TAU,travel=(.4+5.2*noise(seed+1))*push;
     const h=.14+Math.sin(Math.PI*u)*(1.0+2.7*noise(seed+2));
@@ -336,6 +508,23 @@ export function heavyReleaseBeat(age:number){
   const tail=front*.78*smooth((age-.12)/.51);
   const fade=smooth(age/.027)*(1-smooth((age-.22)/.83));
   return {u,front,tail,fade};
+}
+// The two visible charged blades share the committed hit, but trail
+// through space with short, independently timed travelling fronts.
+// A compressed leading lip peels away from the translucent pressure face.
+export function chargedArcBeat(age:number,k:number){
+  const local=age-(k===1?.052:0);
+  const a=heavyReleaseBeat(Math.max(0,local));
+  const deadline=1-smooth((age-.84)/.21);
+  return {...a,fade:local>0?a.fade*deadline:0,local};
+}
+export function chargedArcProfile(q:number,age:number,k:number){
+  const u=clamp(q),life=clamp(age/.75);
+  const envelope=Math.sin(Math.PI*u)**.74;
+  const tip=(k===0?.34:.67)+(k===0?.23:-.23)*smooth(age/.24);
+  const crest=Math.exp(-(((u-tip)/.25)**2));
+  return {width:envelope*(.49+.69*crest)*(1-.52*life),bevel:.018+.028*crest,light:.72+.28*crest,
+    twist:(k===0?.32:-.32)*Math.sin((u-.5)*Math.PI*1.35)*(1-life)};
 }
 // A low, independent pressure wake curls around the point of the
 // actual charged impact. It expands behind the two directional blades;
@@ -411,31 +600,118 @@ export function chargedWake(m:Mesh,e:WindEvent,t:number){
     }
   }
 }
+// Air displaced by the committed charged cut erupts through the rolled
+// sheath. Its short cross-flash and rising pressure fans have a common
+// world anchor, so neither the character nor the moving blade drags them.
+export function chargedPressureBeat(age:number){
+  const u=clamp((age-.025)/.42);
+  const push=1-(1-u)**2.5;
+  const power=smooth((age-.016)/.069)*(1-smooth((age-.135)/.32));
+  const flash=smooth(age/.049)*(1-smooth((age-.10)/.135));
+  return {u,push,power,flash};
+}
+export function chargedPressure(m:Mesh,e:WindEvent,t:number){
+  const age=t-e.time;
+  if(e.kind!=='heavystrike'||age<0||age>=.455)return;
+  const {u,push,power,flash}=chargedPressureBeat(age);
+  const F:Point=[Math.sin(e.angle),0,Math.cos(e.angle)],R:Point=[Math.cos(e.angle),0,-Math.sin(e.angle)];
+  const P=(d:number,x:number,h:number):Point=>{
+    const wx=e.x+F[0]*d+R[0]*x,wz=e.z+F[2]*d+R[2]*x;
+    return [wx,effectGroundY(e,wx,wz,Math.max(.15,h)),wz];
+  };
+  // The pressure crest lights the entire width briefly, then leaves just
+  // the existing independent crescents and the two rolled wake surfaces.
+  const core=P(2.15,0,1.27+.85*push);
+  starFlare(m,core,R,.95+2.10*push,flash*.97,0x52d6ff,0xeaffff,1.45);
+  // Tapered, curved, three-dimensional fans with a soft cyan centreline.
+  // They grow away from the core, feather to transparent and rise as one
+  // pulse rather than materialising as opaque straight cards.
+  for(let k=0;k<8;k++){
+    const seed=e.id*43+k*79,a=(k+.31)*TAU/8+.30*(noise(seed)-.5);
+    const range=(2.7+2.05*noise(seed+1))*(.32+.68*push);
+    const height=(2.3+2.65*noise(seed+2))*(.28+.72*push);
+    const side=(k%2?1:-1)*(.18+.34*noise(seed+3));
+    const center=(q:number,w:number):Point=>{
+      const r=range*q,curve=side*q*q;
+      return P(2.15+Math.cos(a)*r*.76-Math.sin(a)*curve+w*Math.sin(a),
+        Math.sin(a)*r+Math.cos(a)*curve-w*Math.cos(a),
+        1.04+.66*push+height*q*q+.15*w);
+    };
+    const opacity=(q:number)=>power*(.35+.65*Math.sin(Math.PI*q))*(1-q)**.52*(.55+.45*noise(seed+4));
+    const width=(q:number)=>(.10+.58*Math.sin(Math.PI*q)**.8)*(.65+.35*push);
+    for(let i=0;i<9;i++){
+      const p=i/9,q=(i+1)/9,fa=opacity(p),fb=opacity(q),wa=width(p),wb=width(q);
+      const A=center(p,0),B=center(q,0);
+      quad(m,center(p,-wa),center(q,-wb),B,A,0x387fd6,0x9feaff,0,0,fb*.94,fa*.94);
+      quad(m,A,B,center(q,wb),center(p,wa),0x9feaff,0x487be0,fa*.94,fb*.94,0,0);
+      ray(m,A,B,.036*(1-u*.35),.028*(1-u*.35),fa*.70,fb*.70,0x64c4ff,0xd4faff,4);
+    }
+  }
+}
+// The reference's committed thrust briefly resembles air compressed into
+// a luminous lenticular shell. It blooms at the fixed strike point, opens
+// wider than the actor, then splits into two feathered pressure surfaces.
+// This is independent of the existing travelling cuts and radial fans.
+export function chargedLensBeat(age:number){
+  const u=smooth((age-.035)/.31);
+  const power=smooth((age-.035)/.065)*(1-smooth((age-.19)/.29));
+  return {u,power,r:1.04+2.18*u,depth:.74+1.23*u,halfHeight:.47+.50*u};
+}
+export function chargedLens(m:Mesh,e:WindEvent,t:number){
+  const age=t-e.time;if(e.kind!=='heavystrike'||age<0||age>=.48)return;
+  const b=chargedLensBeat(age);if(b.power<.003)return;
+  const F:Point=[Math.sin(e.angle),0,Math.cos(e.angle)],R:Point=[Math.cos(e.angle),0,-Math.sin(e.angle)];
+  const P=(a:number,s:number):Point=>{
+    const waist=1-.31*s*s;
+    const twist=a+.18*s+.10*b.u;
+    const xx=Math.sin(twist)*b.r*waist,dd=2.15+Math.cos(twist)*b.depth*waist;
+    const x=e.x+F[0]*dd+R[0]*xx,z=e.z+F[2]*dd+R[2]*xx;
+    const h=1.37+.39*b.u+s*b.halfHeight+.075*Math.sin(a*3);
+    return [x,effectGroundY(e,x,z,0)+Math.max(.18,h),z];
+  };
+  // Opposing curved translucent bands, linked to a short bright waist.
+  // Wider panels feather towards zero to keep enemy/character legible.
+  const opacity=(a:number)=>b.power*(.66+.34*Math.sin(a*2+.7)**2);
+  for(let i=0;i<36;i++){
+    const a=TAU*i/36,c=TAU*(i+1)/36,fa=opacity(a),fc=opacity(c);
+    for(const side of [-1,1]){
+      const A=P(a,0),B=P(c,0),C=P(c,.48*side),D=P(a,.48*side);
+      quad(m,A,B,C,D,0x82e0ff,0x4d83ea,fa*.34,fc*.34,fc*.16,fa*.16);
+      quad(m,D,C,P(c,side),P(a,side),0x4d83ea,0x7867be,fa*.16,fc*.16,0,0);
+    }
+    const seam=(a:number)=>.36+.64*Math.sin(a*2+.7)**4;
+    ray(m,P(a,0),P(c,0),.033,.033,fa*seam(a),fc*seam(c),0x3aa6ff,0xe6fcff,3.8);
+  }
+}
 // The charged draw has an outer pressure envelope that contracts into
 // the central glyph. The segmented champagne rim is deliberately not a
 // full dodge circle: two opposed arcs sweep inward and break up at release.
 export function chargedGatherBeat(age:number){
   const u=smooth((age-.05)/.40);
   const power=smooth((age-.035)/.115)*(1-smooth((age-.29)/.22));
-  return {power,r:2.28-1.42*u,turn:.24+1.24*u,u};
+  // The champagne arcs briefly meet as a near-complete outer pressure
+  // halo, then separate as the smaller blue core contracts. This belongs
+  // only to the ordinary charged wind-up, never the dodge/counter.
+  const join=smooth((age-.06)/.11)*(1-smooth((age-.238)/.15));
+  return {power,r:2.28-1.42*u,turn:.24+1.24*u,u,join};
 }
 function chargedGather(m:Mesh,e:WindEvent,age:number){
-  const {power,r,turn,u}=chargedGatherBeat(age);
+  const {power,r,turn,u,join}=chargedGatherBeat(age);
   if(power<.004)return;
   const F:Point=[Math.sin(e.angle),0,Math.cos(e.angle)],R:Point=[Math.cos(e.angle),0,-Math.sin(e.angle)];
   const P=(d:number,x:number,h:number):Point=>[e.x+F[0]*d+R[0]*x,e.y+h,e.z+F[2]*d+R[2]*x];
   for(let k=0;k<2;k++){
     const path=(q:number,w:number):Point=>{
-      const a=turn+k*Math.PI+(q-.5)*Math.PI*.78;
+      const a=turn+k*Math.PI+(q-.5)*Math.PI*(.78+.22*join);
       const radius=r+w;
-      return P(.33+Math.sin(a)*radius*.32,Math.cos(a)*radius,1.3+Math.sin(a)*radius*.85);
+      return P(.33+Math.sin(a)*radius*(.32-.19*join),Math.cos(a)*radius,1.3+Math.sin(a)*radius*(.85+.11*join));
     };
     for(let i=0;i<36;i++){
       const a=i/36,b=(i+1)/36;
-      const f=(q:number)=>power*Math.sin(q*Math.PI)**.82;
+      const f=(q:number)=>power*(join*.83+(1-join*.83)*Math.sin(q*Math.PI)**.82);
       const A=path(a,0),B=path(b,0),fa=f(a),fb=f(b);
-      ray(m,A,B,.031,.028,fa*.96,fb*.96,0xe2be89,0xffffed,3.3);
-      const width=(.26+.26*(1-u))*Math.sin(Math.PI*(a+b)*.5);
+      ray(m,A,B,.031+.013*join,.028+.013*join,fa*.96,fb*.96,0xe2be89,0xffffed,3.3);
+      const width=(.26+.26*(1-u))*(join*.42+(1-join*.42)*Math.sin(Math.PI*(a+b)*.5));
       // A cyan translucent face underneath the rim shrinks with it.
       quad(m,path(a,-width),path(b,-width),B,A,0x263eaf,0x71b9f4,0,0,fb*.58,fa*.58);
       ray(m,path(a,-width*.30),path(b,-width*.30),.014,.016,fa*.40,fb*.40,0x3587ff,0xdafbff,3);
@@ -448,12 +724,25 @@ function chargedGather(m:Mesh,e:WindEvent,age:number){
 export function chargedCoreBeat(age:number,k:number){
   const local=age-(.125+k*.032);
   const u=smooth(local/.30);
-  const power=smooth(local/.092)*(1-smooth((age-.438)/.092))*(1-.12*k);
-  return {power,r:1.24-.66*u,turn:k*TAU/3+1.75*u,u};
+  const power=smooth(local/.092)*(1-smooth((age-.438)/.162))*(1-.12*k);
+  // Unfold the same knot into the strike's forward opening; lift it
+  // just past the silhouette so the final pre-hit frames remain legible.
+  const opening=smooth((age-.355)/.145);
+  return {power,r:1.24-.66*u+.27*opening,turn:k*TAU/3+1.75*u,u,lift:.39*opening};
 }
-function chargedCore(m:Mesh,e:WindEvent,age:number){
+// The compact core is carried forward by the committed lunge, then
+// released at the actual impact point. The outer arcs remain in space.
+export function chargedCoreAnchor(e:WindEvent,age:number,anchor?:Point):Point{
+  const origin:Point=[e.x,e.y,e.z];
+  return anchor?lerp(origin,anchor,smooth((age-.30)/.18)):origin;
+}
+export function chargedHandoffLight(age:number){
+  return chargedCoreBeat(age,0).power*.71*smooth((age-.32)/.115);
+}
+function chargedCore(m:Mesh,e:WindEvent,age:number,anchor?:Point){
   const R:Point=[Math.cos(e.angle),0,-Math.sin(e.angle)],F:Point=[Math.sin(e.angle),0,Math.cos(e.angle)];
-  const P=(d:number,x:number,h:number):Point=>[e.x+F[0]*d+R[0]*x,e.y+h,e.z+F[2]*d+R[2]*x];
+  const origin=chargedCoreAnchor(e,age,anchor);
+  const P=(d:number,x:number,h:number):Point=>[origin[0]+F[0]*d+R[0]*x,origin[1]+h,origin[2]+F[2]*d+R[2]*x];
   for(let k=0;k<3;k++){
     const b=chargedCoreBeat(age,k);if(b.power<.004)continue;
     const tilt=.54+k*.64,axis=b.turn;
@@ -461,7 +750,7 @@ function chargedCore(m:Mesh,e:WindEvent,age:number){
       const a=axis+(q-.5)*Math.PI*1.52;
       const taper=Math.sin(Math.PI*q)**.64,r=b.r+w*taper;
       const x=Math.cos(a)*r,y=Math.sin(a)*r,d=Math.sin(a)*r*Math.sin(tilt);
-      return P(.64+d,x*Math.cos(tilt)+y*.22,1.64+y*Math.cos(tilt)+x*.19);
+      return P(.64+d,x*Math.cos(tilt)+y*.22,1.64+b.lift+y*Math.cos(tilt)+x*.19);
     };
     const f=(q:number)=>b.power*Math.sin(Math.PI*q)**.65;
     for(let i=0;i<24;i++){
@@ -472,9 +761,9 @@ function chargedCore(m:Mesh,e:WindEvent,age:number){
     }
   }
   const b=chargedCoreBeat(age,0);
-  starFlare(m,P(.64,0,1.64),R,.56+.42*b.u,b.power*.93,0x77ddff,0xfffffb,1.38);
+  starFlare(m,P(.64,0,1.64+b.lift),R,.56+.42*b.u,b.power*.93,0x77ddff,0xfffffb,1.38);
 }
-function chargedBlade(m:Mesh,e:WindEvent,t:number,impact:boolean,ordinary=true){
+function chargedBlade(m:Mesh,e:WindEvent,t:number,impact:boolean,ordinary=true,anchor?:Point){
   const age=t-e.time,u=clamp(age/(impact?1.05:.85));if(age<0||u>=1)return;
   const F:Point=[Math.sin(e.angle),0,Math.cos(e.angle)],R:Point=[Math.cos(e.angle),0,-Math.sin(e.angle)];
   const P=(d:number,x:number,h:number):Point=>[e.x+F[0]*d+R[0]*x,e.y+h,e.z+F[2]*d+R[2]*x];
@@ -482,39 +771,48 @@ function chargedBlade(m:Mesh,e:WindEvent,t:number,impact:boolean,ordinary=true){
     if(ordinary)chargedGather(m,e,age);
     const charge=smooth(age/.23),fade=smooth(age/.055)*(1-smooth((age-.34)/.32));
     const r=1.35*(1-.64*charge),center=P(.33,0,1.3);
-    if(ordinary)chargedCore(m,e,age);
+    if(ordinary)chargedCore(m,e,age,anchor);
     else for(let k=0;k<3;k++){
       const a=age*3.25+k*TAU/3,scale=r*(1-.16*k),pitch=.52+k*.4;
       const Q=(j:number)=>P(.33+Math.sin(j*TAU/4+a)*scale*Math.sin(pitch),Math.cos(j*TAU/4+a)*scale,1.3+Math.sin(j*TAU/4+a)*scale*Math.cos(pitch));
       for(let j=0;j<4;j++)ray(m,Q(j),Q(j+1),.024,.019,fade*.9,fade*.9,0x5388ff,0xdfffff,3.8);
     }
-    starFlare(m,center,R,.38+.55*charge,fade*charge,0x7eacff,0xffffff,1.32);
+    const glyph=ordinary&&anchor?lerp(center,[anchor[0]+F[0]*.33,anchor[1]+1.3,anchor[2]+F[2]*.33],smooth((age-.30)/.18)):center;
+    starFlare(m,glyph,R,.38+.55*charge,fade*charge,0x7eacff,0xffffff,1.32);
     return;
   }
   chargedWake(m,e,t);
+  chargedPressure(m,e,t);
+  chargedLens(m,e,t);
   const {front,tail,fade}=heavyReleaseBeat(age);
   if(front-tail<.003||fade<.003)return;
-  // Two differently tilted crescents travel like a pair of overlapping
-  // sweeping air blades. A shrinking tail never leaves a frozen plate.
+  // Two distinct world-space cutting fronts. The brief second-wave
+  // offset is visual only, the actual strike still owns one hit event.
   for(let k=0;k<2;k++){
+    const arc=chargedArcBeat(age,k);
+    if(arc.fade<.003||arc.front-arc.tail<.003)continue;
     const side=k===0?-1:1,tilt=k===0?.73:-.56;
-    const run=front-tail,spread=2.1+1.15*smooth(age/.17);
+    const run=arc.front-arc.tail,spread=2.1+1.15*smooth(arc.local/.17);
     const path=(q:number,w:number):Point=>{
       const a=(q-.5)*Math.PI*1.1;
+      const b=chargedArcProfile(q,arc.local,k);
       const reach=(spread+w*.80)*Math.sin(a),rise=(1.16+w)*Math.cos(a);
-      const depth=tail+run*(.18+.82*Math.cos(a*.81))-.43*k;
-      const r=reach*Math.cos(tilt)-rise*Math.sin(tilt)+side*.16;
-      const h=1.28+reach*Math.sin(tilt)+rise*Math.cos(tilt);
+      const depth=arc.tail+run*(.18+.82*Math.cos(a*.81))-.43*k+b.twist*w;
+      const lean=tilt+b.twist*.35;
+      const r=reach*Math.cos(lean)-rise*Math.sin(lean)+side*.16;
+      const h=1.28+reach*Math.sin(lean)+rise*Math.cos(lean);
       return P(depth,r,h);
     };
     for(let i=0;i<54;i++){
       const a=i/54,b=(i+1)/54;
-      const alphaA=fade*Math.sin(Math.PI*a)**.66,alphaB=fade*Math.sin(Math.PI*b)**.66;
-      const span=(.55+.70*(1-u))*Math.sin(Math.PI*(a+b)*.5);
-      const A=path(a,0),B=path(b,0);
-      quad(m,path(a,-span),path(b,-span),B,A,0x2135e1,0x9beaff,0,0,alphaB*.97,alphaA*.97);
-      quad(m,A,B,path(b,span*.53),path(a,span*.53),0xe2ffff,0x4c79ff,alphaA,alphaB,0,0);
-      ray(m,A,B,.049,.043,alphaA,alphaB,0x368aff,0xf5ffff,3.8);
+      const pa=chargedArcProfile(a,arc.local,k),pb=chargedArcProfile(b,arc.local,k);
+      const alphaA=arc.fade*Math.sin(Math.PI*a)**.66,alphaB=arc.fade*Math.sin(Math.PI*b)**.66;
+      const wa=(k===0?1.12:1.28)*pa.width,wb=(k===0?1.12:1.28)*pb.width;
+      const A=path(a,0),B=path(b,0),I=path(a,-wa*.37),J=path(b,-wb*.37);
+      quad(m,path(a,-wa),path(b,-wb),J,I,0x263fc8,0x4ab6ef,0,0,alphaB*.52,alphaA*.52);
+      quad(m,I,J,B,A,0x4ab6ef,0xb6faff,alphaA*.52,alphaB*.52,alphaB*.94,alphaA*.94);
+      quad(m,A,B,path(b,wb*.44),path(a,wa*.44),0xe2ffff,0x5683ed,alphaA,alphaB,0,0);
+      ray(m,A,B,pa.bevel,pb.bevel,alphaA*pa.light,alphaB*pb.light,0x368aff,0xf5ffff,3.8);
     }
   }
   const coreA=P(tail,0,1.05),coreB=P(front,0,1.12);
@@ -536,6 +834,18 @@ export function evadeBeat(age:number){
   const radius=.56+2.35*(1-(1-smooth(u/.81))**2);
   return {flash,blue,gold,radius,u};
 }
+// The strongest part of a perfect evade is a thin, nearly closed pale
+// gold ring. Afterwards its angular segments unthread at slightly
+// different moments; the orthogonal depth hint stays restrained.
+export function evadeRimProfile(age:number,a:number){
+  const breakUp=smooth((age-.255)/.28);
+  const twist=age*3.4;
+  const phase=.5+.5*Math.cos(a*3+twist);
+  const gap=1-smooth((breakUp-(.30+.54*phase))/.28);
+  const primary=(.91+.09*Math.sin(a*2-twist))*gap;
+  const cross=(.49+.14*Math.cos(a*2+twist))*(1-.38*breakUp)*gap;
+  return {primary,cross,width:.012+.021*(1-.66*breakUp)*(.86+.14*phase)};
+}
 function dodgeHalo(m:Mesh,e:WindEvent,t:number){
   const age=t-e.time;if(age<0||age>=.58)return;
   const {flash,blue,gold,radius:r,u}=evadeBeat(age);
@@ -548,11 +858,12 @@ function dodgeHalo(m:Mesh,e:WindEvent,t:number){
   for(let i=0;i<64;i++){
     const a=TAU*i/64,b=TAU*(i+1)/64;
     const mask=.45+.55*arcFade(a);
-    ray(m,P(a,0),P(b,0),.026,.028,gold*mask,gold*mask,0xe9aa56,0xfff9d1,3.8);
+    const ga=evadeRimProfile(age,a),gb=evadeRimProfile(age,b);
+    ray(m,P(a,0),P(b,0),ga.width,gb.width,gold*ga.primary,gold*gb.primary,0xe5ac65,0xfff9ea,4.0);
     // A perpendicular, slightly tilted rim prevents the cue from turning
     // into an invisible edge when the player dodges across the camera.
-    const flip=Math.PI*.5-.13,secondary=gold*(.72+.24*mask);
-    ray(m,P(a,0,r*.96,flip),P(b,0,r*.96,flip),.034,.032,secondary,secondary,0xe7a527,0xfff0bf,3.6);
+    const flip=Math.PI*.5-.13;
+    ray(m,P(a,0,r*.96,flip),P(b,0,r*.96,flip),.022,.022,gold*ga.cross,gold*gb.cross,0xe9b86d,0xfff4d0,3.5);
     if(blue>.005){
       const ra=r*.94;
       const A=P(a+.07,.018,ra),B=P(b+.07,.018,ra);
@@ -578,32 +889,91 @@ export function counterWaveBeat(age:number){
   const fade=smooth(age/.026)*(1-smooth((age-.34)/.78));
   return {reach,head,tail,fade,u};
 }
-function counterCut(m:Mesh,e:WindEvent,t:number,impact:boolean){
-  if(!impact){chargedBlade(m,{...e,kind:'heavy'},t,false,false);return;}
+// The counter winds up as two twisting pressure ribbons, not the old
+// rigid diamond outlines. They close around the committed displacement,
+// then stretch forwards into the actual horizontal release.
+export function counterCoilBeat(age:number,k:number){
+  const local=age-k*.035;
+  const wind=smooth(local/.22),release=smooth((age-.26)/.17);
+  const power=smooth(local/.075)*(1-smooth((age-.415)/.115))*(1-.18*k);
+  return {power,wind,release,radius:.73+.66*wind-.48*release,
+    turn:k*Math.PI+wind*2.15+release*1.10,
+    head:smooth((local+.025)/.17),tail:smooth((age-.32)/.21)};
+}
+export function counterCoilAnchor(e:WindEvent,age:number,anchor?:Point):Point{
+  const origin:Point=[e.x,e.y,e.z];
+  return anchor?lerp(origin,anchor,smooth((age-.065)/.29)):origin;
+}
+export function counterCoil(m:Mesh,e:WindEvent,age:number,anchor?:Point){
+  if(e.kind!=='counter'||age<0||age>=.53)return;
+  const origin=counterCoilAnchor(e,age,anchor);
+  const R:Point=[Math.cos(e.angle),0,-Math.sin(e.angle)],F:Point=[Math.sin(e.angle),0,Math.cos(e.angle)];
+  const P=(d:number,x:number,h:number):Point=>[origin[0]+F[0]*d+R[0]*x,origin[1]+h,origin[2]+F[2]*d+R[2]*x];
+  for(let k=0;k<2;k++){
+    const cue=counterCoilBeat(age,k);if(cue.power<.003)continue;
+    const tilt=(.68+k*.66)*(1-.68*cue.release);
+    const path=(q:number,w:number):Point=>{
+      const a=cue.turn+(q-.5)*Math.PI*1.67;
+      const r=cue.radius*(.88+.12*q)+w;
+      const x=Math.cos(a)*r,d=Math.sin(a)*r;
+      return P(.18+.64*cue.release+d*Math.cos(tilt),x,
+        1.26+d*Math.sin(tilt)+(.39+.26*cue.wind)*(q-.5));
+    };
+    const mask=(q:number)=>cue.power*Math.sin(Math.PI*q)**.62*
+      smooth((cue.head-q+.06)/.14)*smooth((q-cue.tail+.09)/.18);
+    const width=(q:number)=>Math.sin(Math.PI*q)**.75*(.33+.30*cue.wind-.16*cue.release);
+    for(let i=0;i<32;i++){
+      const a=i/32,b=(i+1)/32,fa=mask(a),fb=mask(b);
+      if(fa+fb<.004)continue;
+      const A=path(a,0),B=path(b,0),wa=width(a),wb=width(b);
+      quad(m,path(a,-wa),path(b,-wb),B,A,0x293fdd,0x69d7ff,0,0,fb*.85,fa*.85);
+      quad(m,A,B,path(b,wb*.33),path(a,wa*.33),0xb7f3ff,0x5b70fa,fa*.81,fb*.81,0,0);
+      ray(m,A,B,.041,.039,fa,fb,0x4b9dff,0xe9ffff,4.4);
+    }
+    const p=path(cue.head,0);starFlare(m,p,R,.40+.27*cue.wind,cue.power*Math.sin(Math.PI*cue.head)**.6,0x6dccff,0xeaffff,1.35);
+  }
+}
+function counterCut(m:Mesh,e:WindEvent,t:number,impact:boolean,anchor?:Point){
+  if(!impact){counterCoil(m,e,t-e.time,anchor);return;}
   const age=t-e.time;if(age<0||age>=1.12)return;
   const {reach,head,tail,fade,u}=counterWaveBeat(age);
   const F:Point=[Math.sin(e.angle),0,Math.cos(e.angle)],R:Point=[Math.cos(e.angle),0,-Math.sin(e.angle)];
-  const P=(q:number,w:number,k:number):Point=>{
-    const a=(q-.5)*Math.PI*1.48+k*.23+age*.85;
+  const P=(q:number,w:number,k:number,fold=0):Point=>{
+    const turn=1.48+(k?0:.23*smooth((age-.04)/.28));
+    const a=(q-.5)*Math.PI*turn+k*.23+age*.85;
     const r=reach*(1-.15*k)+w;
     const x=Math.sin(a)*r,d=1.45+age*2.15+Math.cos(a)*r*.69;
     const wx=e.x+F[0]*d+R[0]*x,wz=e.z+F[2]*d+R[2]*x;
-    const h=.84+Math.sin(a)*(.36+.16*k)+.20*Math.sin(a*2)+k*.18;
+    const h=.84+Math.sin(a)*(.36+.16*k)+.20*Math.sin(a*2)+k*.18+fold;
     return [wx,effectGroundY(e,wx,wz,h),wz];
   };
   for(let k=0;k<2;k++){
     const delay=k*.075,lead=smooth((age-delay+.028)/.20),trail=smooth((age-delay-.14)/.55);
     if(age<delay||lead<trail)continue;
-    for(let i=0;i<56;i++){
-      const a=i/56,b=(i+1)/56;
+    // The existing two sweeping crescents are continuous curved sheets:
+    // an inward concavity, a bright spine and an upward rolled outer lip.
+    // Calculate widths at the shared endpoints rather than per segment,
+    // so the adjacent faces cannot show cracks as the arc unfurls.
+    const profile=(q:number)=>{
+      const taper=Math.pow(Math.max(0,Math.sin(Math.PI*q)),.80);
+      const width=(.92+.32*smooth(age/.18))*(1-.38*k)*taper;
+      const curl=(.20+1.04*smooth((age-delay-.025)/.24))*
+        (1-.33*k)*taper*(1-.50*smooth((age-.52)/.36));
+      return [P(q,-width*1.12,k,-curl*.12),P(q,-width*.39,k,curl*.12),
+        P(q,0,k),P(q,width*.58,k,curl*.62),P(q,width*.87,k,curl)];
+    };
+    for(let i=0;i<38;i++){
+      const a=i/38,b=(i+1)/38;
       const mask=(q:number)=>fade*Math.sin(Math.PI*q)**.67*smooth((lead-q+.06)/.13)*smooth((q-trail+.08)/.17)*(1-.37*k);
       const fa=mask(a),fb=mask(b);
       if(fa+fb<.005)continue;
-      const width=(.77-.33*k)*Math.sin(Math.PI*(a+b)*.5);
-      const A=P(a,0,k),B=P(b,0,k);
-      quad(m,P(a,-width,k),P(b,-width,k),B,A,k?0x4535c2:0x2353d7,0x7bcfff,0,0,fb*.91,fa*.91);
-      quad(m,A,B,P(b,width*.67,k),P(a,width*.67,k),0xe2ffff,k?0x655aff:0x4d83ff,fa,fb,0,0);
-      ray(m,A,B,.052,.044,fa,fb,k?0x8373ff:0x37a6ff,0xf2ffff,4);
+      const A=profile(a),B=profile(b);
+      quad(m,A[0],B[0],B[1],A[1],k?0x30237d:0x162f9b,0x4577df,0,0,fb*.27,fa*.27);
+      quad(m,A[1],B[1],B[2],A[2],k?0x4936b2:0x2454c8,0x83dcff,fa*.27,fb*.27,fb*.85,fa*.85);
+      quad(m,A[2],B[2],B[3],A[3],0xe2ffff,k?0x7771ff:0x3492ff,fa*.91,fb*.91,fb*.40,fa*.40);
+      quad(m,A[3],B[3],B[4],A[4],k?0x8570f2:0x75dfff,0x343bcb,fa*.47,fb*.47,0,0);
+      ray(m,A[2],B[2],.052,.044,fa,fb,k?0x8373ff:0x37a6ff,0xf2ffff,4);
+      if(k===0)ray(m,A[3],B[3],.019,.019,fa*.64,fb*.64,0x499eff,0xd4faff,3.8);
     }
   }
   const span=smooth((age+.015)/.10)*(1-smooth((age-.14)/.25));
@@ -641,10 +1011,11 @@ function swordTrace(m:Mesh,samples:Sample[],t:number){
     const point=(u:number,k:number):Point=>{
       const h=tracePoint(a.a,b.a,prev.a,next.a,u),tip=tracePoint(a.b,b.b,prev.b,next.b,u);
       const age=t-(a.time+(b.time-a.time)*u);
-      const taper=(.18+.28*energy)*(.34+.66*(1-clamp(age/life)));
+      const power=((a.weight??1)*(1-u)+(b.weight??1)*u);
+      const taper=(.18+.28*energy)*(.34+.66*(1-clamp(age/life)))*(.30+.70*power);
       return lerp(h,tip,1-taper*(1-k));
     };
-    const alpha=(u:number)=>Math.pow(1-clamp((t-(a.time+(b.time-a.time)*u))/life),1.6)*energy;
+    const alpha=(u:number)=>Math.pow(1-clamp((t-(a.time+(b.time-a.time)*u))/life),1.6)*energy*((a.weight??1)*(1-u)+(b.weight??1)*u);
     // The thin white-blue outer filament follows the actual tip. A soft
     // inward wake tapers toward the hilt; no filled blade-sized afterimage.
     const bands=[[0,0],[.28,.15],[.66,.47],[.89,.86],[1,1],[1.025,0]];
@@ -679,10 +1050,10 @@ export class WindGeometry{
     if(p&&p.chain===chain&&t-p.time<.024)return;
     this.launch.push({time:t,chain,a:[...left],b:[...right]});
   }
-  sampleSword(t:number,chain:number,hilt:Point,tip:Point){
+  sampleSword(t:number,chain:number,hilt:Point,tip:Point,weight=1){
     const previous=this.sword[this.sword.length-1];
     if(previous&&Math.abs(previous.chain-chain)<1e-4&&t-previous.time<.012)return;
-    this.sword.push({time:t,chain,a:[...hilt],b:[...tip]});
+    this.sword.push({time:t,chain,a:[...hilt],b:[...tip],weight:clamp(weight)});
   }
   sampleDash(t:number,chain:number,left:Point,right:Point){
     const previous=this.dash[this.dash.length-1];
@@ -694,7 +1065,7 @@ export class WindGeometry{
     if(p&&p.chain===chain&&t-p.time<.012)return;
     this.dive.push({time:t,chain,a:[...left],b:[...right]});
   }
-  build(t:number,events:readonly WindEvent[],cinematicSide=1,seal?:{age:number;origin:Point;face:number},swordTip?:Point,windup?:WindEvent,launch?:{age:number;origin:Point;face:number},recallCharge?:RecallCharge){
+  build(t:number,events:readonly WindEvent[],cinematicSide=1,seal?:{age:number;origin:Point;face:number},swordTip?:Point,windup?:WindEvent,launch?:{age:number;origin:Point;face:number},recallCharge?:RecallCharge,chargedAnchor?:{id:number;point:Point}){
     this.sword=this.sword.filter(s=>t-s.time<.27&&t>=s.time);
     this.dash=this.dash.filter(s=>t-s.time<.55&&t>=s.time);
     this.dive=this.dive.filter(s=>t-s.time<.42&&t>=s.time);
@@ -737,9 +1108,11 @@ export class WindGeometry{
       }else if(e.kind==='plunge'){
         plungeColumn(m,e,t);
       }else if(e.kind==='perfectdodge'){dodgeHalo(m,e,t);
-      }else if(e.kind==='counter'||e.kind==='counterstrike'){counterCut(m,e,t,e.kind==='counterstrike');
-      }else if(e.kind==='heavy'||e.kind==='heavystrike'){chargedBlade(m,e,t,e.kind==='heavystrike');
-      }else if(e.kind==='skill'){sigil(m,e,t);incomingSealBlade(m,e,t);sealFragments(this.solid,m,e,age);
+      }else if(e.kind==='counter'||e.kind==='counterstrike'){counterCut(m,e,t,e.kind==='counterstrike',chargedAnchor?.id===e.id?chargedAnchor.point:undefined);
+      }else if(e.kind==='heavy'||e.kind==='heavystrike'){chargedBlade(m,e,t,e.kind==='heavystrike',true,chargedAnchor?.id===e.id?chargedAnchor.point:undefined);
+      }else if(e.kind==='skill'){
+        const landed=events.some(b=>b.kind==='skillburst'&&b.time-e.time>=.60&&b.time-e.time<=.71&&b.x===e.x&&b.y===e.y&&b.z===e.z);
+        sigil(m,e,t);incomingSealBlade(m,e,t,landed);sealFragments(this.solid,m,e,age);
       }else if(e.kind==='skillburst'){sealRelease(m,e,t);
       }else if(e.kind==='recallburst'){recallCrest(m,e,t);
       }else if(e.kind==='shadow'){shadowSword(m,e,t,recallCharge);

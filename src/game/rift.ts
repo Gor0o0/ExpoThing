@@ -1,7 +1,7 @@
 import type { WindEvent } from './effects';
 import { smooth, ULT_DURATION, ULT_IMPACT } from './animation';
 import { height } from './island';
-import { clamp, Mesh, type Point, TAU } from './mesh';
+import { clamp, Mesh, mix, type Point, TAU } from './mesh';
 import { band, flare, ray, seed01, splinter } from './light';
 
 export const RIFT_LENGTH=26;
@@ -58,12 +58,28 @@ export function drawSeam(m:Mesh,e:WindEvent,age:number){
   const length=24.6*draw;
   const focus=P(19,0,2.4);
   const weight=pre*(1-.5*smooth((age-WORLD_RETURN-.09)/.18));
+  // Preserve the frozen incision and the first explosion exactly.
+  // After the large fragments disperse, the same incision becomes a
+  // clean white-blue residual streak, readable in the restored daylight.
+  const residual=scar*smooth((after-.65)/.36);
   for(let i=0;i<48;i++){
     const d=i*length/48,b=(i+1)*length/48;
-    const high=(x:number)=>.13+pre*(.29+x*.064);
+    const high=(x:number)=>.13+pre*(.29+x*.064)+residual*.10;
     const a=P(d,0,high(d)),c=P(b,0,high(b));
     const w=.019+.065*pre*(1-smooth((age-WORLD_RETURN-.09)/.18));
-    ray(m,a,c,w,w,power,power,pre>.1?0xc1faff:0x168cff,0xeaffff,4.2);
+    const taper=(x:number)=>1-smooth((x-22.1)/2.5);
+    const wa=w+.058*residual*taper(d),wb=w+.058*residual*taper(b);
+    ray(m,a,c,wa,wb,power,power,pre>.1?0xc1faff:mix(0x168cff,0x42c8ff,residual),0xeaffff,4.2);
+    // A soft surface reflection, following each bank independently of
+    // the camera. It vanishes with the existing scar, not a second hit.
+    if(residual>.015){
+      const spread=.38+residual*.36;
+      const fa=residual*taper(d),fb=residual*taper(b);
+      for(const side of [-1,1]){
+        band(m,P(d,0,.065),P(b,0,.065),P(b,side*spread,.065),P(d,side*spread,.065),
+          0x54b8ff,0x134ec9,fa*.34,fb*.34,0,0);
+      }
+    }
     if(pre>.02){
       const offset=1.44+Math.sin(d*.52)*.052;
       for(const s of [-1,1])ray(m,P(d,s*offset,.09),P(b,s*offset,.09),.014,.014,weight*.87,weight*.87,0x71bfff,0xf5ffff,2);
@@ -71,6 +87,24 @@ export function drawSeam(m:Mesh,e:WindEvent,age:number){
     if(i%5===1&&scar>.06){
       const q=seed01(i*7),h=(.6+q*3.1)*(1-smooth((after-1.15)/1.72));
       ray(m,a,[a[0],a[1]+h,a[2]],.025,.002,scar*.91,0,0x348bff);
+    }
+  }
+  // The afterimage trails a little behind the initial cast point, so
+  // a camera returning directly behind the actor no longer foreshortens
+  // the entire scar into their silhouette. It carries no gameplay event.
+  if(residual>.015){
+    const tail=4.8*smooth((after-.65)/.55);
+    for(let i=0;i<16;i++){
+      const d=-tail*(16-i)/16,b=-tail*(15-i)/16;
+      const fa=residual*smooth(i/8),fb=residual*smooth((i+1)/8);
+      const w=.019+.058*residual;
+      ray(m,P(d,0,.13+residual*.10),P(b,0,.13+residual*.10),
+        w,w,fa,fb,mix(0x168cff,0x42c8ff,residual),0xeaffff,4.2);
+      const spread=.38+residual*.36;
+      for(const side of [-1,1]){
+        band(m,P(d,0,.065),P(b,0,.065),P(b,side*spread,.065),P(d,side*spread,.065),
+          0x54b8ff,0x134ec9,fa*.34,fb*.34,0,0);
+      }
     }
   }
   if(pre>.02){
@@ -90,44 +124,88 @@ export function drawSeam(m:Mesh,e:WindEvent,age:number){
   }
 }
 
-// The faces peeling back from each bank are continuous strips. Their
-// crests move laterally with a travelling ripple and break into sharp lips.
+// A travelling rolled pressure face: the cut opens first, then its two
+// banks curl outward in world space. This uses the same immutable front,
+// lifetime and local terrain anchors as the old fracture strip.
+export function riftBankBeat(age:number,d:number,side:number,front:number,light:number){
+  const u=age-d*.007;
+  const push=1-(1-clamp(u/.92))**2;
+  const wave=.5+.5*Math.sin(d*.91+u*5.2+side*.21);
+  const surge=smooth(u/.15)*(1-smooth((u-.34)/.48));
+  const width=1.04+push*(2.88+wave*1.03)+.36*surge;
+  const h=(.38+1.90*wave+.34*Math.sin(d*1.41+side))*smooth(u/.215)*(1-smooth((u-.39)/.94));
+  const f=light*smooth(u/.105)*smooth((front-d)/1.9)*smooth(d/1.28);
+  return {width,h:Math.max(0,h),f,surge,wave};
+}
 function drawBanks(m:Mesh,P:ReturnType<typeof lineSpace>['point'],age:number,front:number,light:number){
   if(light<.004)return;
   for(const s of [-1,1]){
     const sample=(i:number)=>{
-      const d=.12+i*.31,u=age-d*.007;
-      const push=1-(1-clamp(u/.92))**2;
-      const k=i*7+s*53;
-      const wave=Math.sin(d*.91+u*5.2)*.5+.5;
-      const width=(1.04+push*(2.65+wave*.95))*(.94+.08*seed01(k));
-      const h=(.38+1.84*wave+.60*seed01(k+7))*smooth(u/.26)*(1-smooth((u-.39)/.94));
-      const f=light*smooth(u/.15)*smooth((front-d)/1.9)*smooth(d/1.28);
+      const d=.12+i*.31;
+      const b=riftBankBeat(age,d,s,front,light);
+      const {width,h,f,surge,wave}=b;
       const top=P(d,s*width,.25+h);
-      const knee=P(d,s*(width*.69),.15+h*.23);
-      const rim=P(d,s*(width+.04+Math.sin(d*1.4)*.26),.34+h*1.13);
+      const knee=P(d,s*(width*.56),.15+h*.23);
+      const shoulder=P(d,s*(width*.81),.17+h*.77);
+      const curl=P(d,s*(width+.25+.24*wave*surge),.20+h*(.80+.08*wave));
+      const outer=P(d,s*(width+.60+.36*surge),.13+h*.24);
       const shore=P(d,s*(.42+.3*wave),.32+Math.sin(d*6)*.07);
-      return {knee,shore,rim,top,f};
+      return {knee,shore,shoulder,top,curl,outer,f,surge};
     };
     let a=sample(0);
     for(let i=1;i<=61;i++){
       const b=sample(i);
       if(a.f+b.f>.01){
-        band(m,a.shore,b.shore,b.knee,a.knee,0x192ed4,0x07216b,a.f*.42,b.f*.48,b.f*.62,a.f*.73);
-        band(m,a.knee,b.knee,b.top,a.top,0x0b2056,0x145aff,a.f*.59,b.f*.67,b.f*.28,a.f*.37);
-        band(m,a.top,b.top,b.rim,a.rim,0x3875ff,0x74edff,a.f*.54,b.f*.61,0,0);
+        // Broad translucent face with a steep cyan bevel; the outer sheet
+        // rolls down and disappears instead of ending in a jagged edge.
+        band(m,a.shore,b.shore,b.knee,a.knee,0x2435db,0x296bd7,a.f*.18,b.f*.18,b.f*.38,a.f*.38);
+        band(m,a.knee,b.knee,b.shoulder,a.shoulder,0x2669d8,0x5bcaff,a.f*.38,b.f*.38,b.f*.64,a.f*.64);
+        band(m,a.shoulder,b.shoulder,b.top,a.top,0x57c2fc,0xd5fcff,a.f*.64,b.f*.64,b.f*.94,a.f*.94);
+        band(m,a.top,b.top,b.curl,a.curl,0x99f8ff,0x488bff,a.f*.85,b.f*.85,b.f*.38,a.f*.38);
+        band(m,a.curl,b.curl,b.outer,a.outer,0x447bef,0x332acb,a.f*.38,b.f*.38,0,0);
         const spark=seed01(i+7*s);
-        if(spark>.27){
-          ray(m,a.top,b.top,.023,.018,a.f*spark,b.f*spark,0x3367ff,0x92e4ff,6);
-        }
-        if(spark>.56){
+        const peak=.42+.47*Math.max(a.surge,b.surge);
+        ray(m,a.top,b.top,.024,.021,a.f*peak,b.f*peak,0x3f9cff,0xe4ffff,4.6);
+        if(spark>.73){
           const tip:Point=[b.knee[0],b.knee[1]+.2,b.knee[2]];
           const crack:Point=[(tip[0]+a.top[0])*.5+.26*s,(tip[1]+a.top[1])*.5,(tip[2]+a.top[2])*.5+.19];
-          ray(m,a.top,crack,.025,.014,a.f*.66,b.f*.9,0x526dff,0xc0eaff,4);
-          ray(m,crack,tip,.018,.006,b.f*.9,b.f*.28,0x355dff,0x66ccff,5);
+          ray(m,a.top,crack,.019,.011,a.f*.39,b.f*.66,0x526dff,0xc0eaff,4);
+          ray(m,crack,tip,.012,.005,b.f*.66,b.f*.22,0x355dff,0x66ccff,5);
         }
       }
       a=b;
+    }
+  }
+}
+
+// Residual fissures fan away from the original incision instead of
+// sending another radial attack out of the caster. Each terminates as a
+// thin, broken reflection on the same terrain before the main scar fades.
+export function riftFissureBeat(age:number,d:number,k:number){
+  const local=age-(.15+.009*d+.022*(k%3));
+  const head=smooth(local/.25),tail=smooth((local-.40)/.48);
+  const power=smooth(local/.09)*(1-smooth((local-.43)/.48));
+  return {head,tail,power};
+}
+export function drawFissures(m:Mesh,e:WindEvent,age:number){
+  if(age<.15||age>=1.24)return;
+  const {point:P}=lineSpace(e),{front}=riftBeat(age);
+  for(let k=0;k<8;k++){
+    const d=2.15+k*2.52,side=k%2?-1:1,b=riftFissureBeat(age,d,k);
+    if(d>front||b.power<.004||b.head<=b.tail)continue;
+    const spread=4.8+1.65*seed01(e.id*43+k*17),travel=1.65+1.55*seed01(k*23+4);
+    const path=(q:number,w:number):Point=>{
+      const bend=Math.sin(Math.PI*q)*(.25+.40*Math.sin(q*7+k*1.7));
+      return P(d+travel*q+bend,side*(.44+spread*q+w),.11+.18*Math.sin(Math.PI*q));
+    };
+    const mask=(q:number)=>b.power*(1-q*.42)*smooth((b.head-q+.05)/.12)*smooth((q-b.tail+.06)/.16);
+    for(let i=0;i<12;i++){
+      const a=i/12,c=(i+1)/12,fa=mask(a),fc=mask(c);
+      if(fa+fc<.003)continue;
+      const w=.24+.29*Math.sin(Math.PI*(a+c)*.5),A=path(a,0),B=path(c,0);
+      band(m,path(a,-w),path(c,-w),B,A,0x243baf,0x81d8ff,0,0,fc*.46,fa*.46);
+      band(m,A,B,path(c,w),path(a,w),0x81d8ff,0x2053bb,fa*.46,fc*.46,0,0);
+      ray(m,A,B,.042*(1-a*.58),.042*(1-c*.58),fa,fc,0x27bcff,0xe9fcff,4.4);
     }
   }
 }
@@ -199,6 +277,7 @@ export function drawRift(m:Mesh,solid:Mesh,e:WindEvent,age:number,cinematicSide=
   }
 
   drawBanks(m,P,age,reach,light);
+  drawFissures(m,e,age);
   // A single dominant, beveled aperture unfolds at the heart of the cut.
   // Three smaller gates follow it down the wound, not four identical rings.
   // The main pane tilts with its own perspective in the actual world.

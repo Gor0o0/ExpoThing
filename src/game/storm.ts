@@ -30,6 +30,14 @@ export function stormSheetFold(u:number,k:number,t:number,red:number){
   const taper=Math.sin(Math.PI*clamp(u)*.86)**.64;
   return clamp(red)*(k===1?-1:1)*taper*(.24+.92*Math.sin(u*4.4+t*3.7+k*1.3));
 }
+// Two broad off-axis pressure curtains accumulate around the wide shot.
+// A moving edge brings the pale wind inward while the crimson blade remains
+// the dominant axis; fade completely before the deliberately hard ink cut.
+export function stormCurtainBeat(t:number){
+  const age=t-SKY_PULL;
+  return {power:smooth((age-.045)/.23)*(1-smooth((t-2.31)/.22)),
+    inward:smooth(age/.91), fold:smooth((t-1.86)/.37)};
+}
 function halo(m:Mesh,e:WindEvent,t:number){
   const {close,lightning}=stormBeat(t);
   if(close<.005)return;
@@ -133,6 +141,34 @@ export function drawStorm(m:Mesh,e:WindEvent,t:number,side:number,swordTip?:Poin
         edge,muted,fa*.72,fb*.72,0,0);
       const crest=(u:number)=>f(u)*(.38+.62*Math.exp(-((u-front)**2)/.041))*(1-red*.64);
       ray(m,ribbon(a,.86),ribbon(b,.86),.065,.047,Math.max(crest(a),pre(a)),Math.max(crest(b),pre(b)),edge,mix(0xf4ffff,0x8c7cfa,red),3);
+    }
+  }
+  // At the periphery, broad wind surfaces curl in toward the sword in
+  // different planes. Unlike the sharp ring and the blade-aligned sheets,
+  // these soft surfaces describe the empty volume around the combatant.
+  const curtain=stormCurtainBeat(t);
+  if(curtain.power>.003){
+    for(let k=0;k<2;k++){
+      const a0=(k===0?-.44:2.60)+.17*curtain.inward;
+      const path=(u:number,w:number):Point=>{
+        const a=a0+(k===0?1.26:-1.17)*u+.10*Math.sin(u*4.5+t*2.7);
+        const r=(7.1+u*19.4)*(1-.20*curtain.inward);
+        const width=(2.65+1.15*u)*Math.sin(Math.PI*u)**.73;
+        const cross=w*width;
+        const twist=(k===0?1:-1)*(.27+.67*curtain.fold)*Math.sin(u*Math.PI*.85);
+        return P(r*Math.cos(a)-cross*Math.sin(a)*Math.cos(twist),
+          r*Math.sin(a)+cross*Math.cos(a)*Math.cos(twist),
+          -3.2-4.1*u+1.1*Math.sin(u*5.2+k)+cross*Math.sin(twist));
+      };
+      const f=(u:number)=>curtain.power*Math.sin(Math.PI*u)**.68*
+        (.24+.36*Math.exp(-((u-(1.14-.99*curtain.inward))**2)/.115));
+      const deep=mix(0x123dc2,0x211144,red),rim=mix(0x7be6ff,0x9871dc,red);
+      for(let j=0;j<24;j++){
+        const a=j/24,b=(j+1)/24,fa=f(a),fb=f(b);
+        band(m,path(a,-1),path(b,-1),path(b,-.10),path(a,-.10),deep,rim,0,0,fb*.64,fa*.64);
+        band(m,path(a,-.10),path(b,-.10),path(b,.47),path(a,.47),rim,rim,fa*.64,fb*.64,fb*.31,fa*.31);
+        band(m,path(a,.47),path(b,.47),path(b,1),path(a,1),rim,deep,fa*.31,fb*.31,0,0);
+      }
     }
   }
   // An oblique, expanding shock ring around the blade, with a second

@@ -1,7 +1,7 @@
 import type { WindEvent } from './effects';
 import { smooth } from './animation';
 import { clamp, Mesh, type Point, TAU, mix } from './mesh';
-import { band, flare, ray, seed01 } from './light';
+import { band, flare, ray } from './light';
 import { placement } from './placement';
 
 export const shadowColors=[0x9b6cff,0x309fff,0x2bf7b2];
@@ -117,6 +117,88 @@ export function plungeWaveMaterial(a:number,age:number){
   return {core:.10+.04*crest,inner:.16+.12*crest,outer:.48+.34*crest,
     seam:.16+.76*crest,seamWidth:.013+.018*crest};
 }
+// The two principal impact fins travel out with the floor wave. Their
+// base opens away from the contact and the folded face leans outward;
+// the bright central pressure column is a separate effect.
+export function plungeFinBeat(age:number){
+  const u=smooth((age-.035)/.19);
+  const energy=smooth(age/.045)*(1-smooth((age-.13)/.37))*
+    smooth((age-.025)/.07)*(1-smooth((age-.20)/.28));
+  return {energy,radius:.10+1.65*u,reach:.68+1.16*u,height:1.04+1.27*u,width:.20+.50*u};
+}
+export function plungeFins(m:Mesh,e:WindEvent,age:number){
+  const {foot,point}=placement(e);
+  const b=plungeFinBeat(age);
+  if(b.energy<.004)return;
+  for(const side of [-1,1]){
+    const root=foot(side*b.radius,.14,.05);
+    const anchor=point(side*b.radius,.14,.05);
+    const surface=root[1]-anchor[1];
+    const V=(u:number,w:number):Point=>{
+      const taper=Math.sin(Math.PI*u)**.76*b.width;
+      const p=point(side*(b.radius+b.reach*u-.47*w*taper),
+        .14+b.height*(.26*u+.74*u**.80)+.58*w*taper,
+        .05+.26*u+.18*Math.abs(w)*taper);
+      p[1]+=surface;
+      return p;
+    };
+    for(let i=0;i<16;i++){
+      const u=i/16,v=(i+1)/16;
+      const A=V(u,0),B=V(v,0);
+      const f=(t:number)=>b.energy*(.66+.34*Math.sin(Math.PI*t));
+      const fa=f(u),fb=f(v);
+      band(m,V(u,-1),V(v,-1),B,A,0x3784ef,0xbefcff,fa*.26,fb*.26,fb*.88,fa*.88);
+      band(m,A,B,V(v,1),V(u,1),0x92eaff,0x3064ef,fa*.85,fb*.85,fb*.40,fa*.40);
+      ray(m,A,B,.025,.014,fa*.84,fb*.77,0x4ab8ff,0xeaffff,3);
+    }
+  }
+}
+
+// Four pressure lobes unfurl from a single ground contact. The shape
+// travels with the outgoing front; its alternating valleys let the world
+// remain visible instead of producing a rigid circular luminous plate.
+export function plungeFrontProfile(a:number,age:number,wave:number){
+  const crest=(.5+.5*Math.cos(4*a-age*5.2+.22))**1.55;
+  const curl=.075*Math.sin(7*a-age*9.1)+.038*Math.sin(11*a+age*7.3);
+  return {crest,radius:1+wave*(.24*crest-.115+curl),
+    height:.135+wave*(.10+.28*crest),lip:.16+.30*crest,
+    shine:.28+.72*crest,reach:1.04+wave*(.11+.15*crest)};
+}
+// A single impact opens three opposed pairs of folded pressure petals.
+// They unfold away from the captured landing, not the current avatar;
+// the coherent wing-like silhouettes replace the old scattered tiny shards.
+export function plungePetalBeat(age:number,k:number){
+  const local=age-(.038+.026*Math.floor(k/2));
+  const u=smooth(local/.34);
+  const power=smooth(local/.063)*(1-smooth((local-.145)/.28));
+  return {u,power,radius:.52+1.86*u,reach:1.55+1.45*u,
+    width:(.38+.52*Math.sin(Math.PI*u*.83)),rise:.36+1.20*Math.sin(Math.PI*u*.92)};
+}
+export function plungePetals(m:Mesh,e:WindEvent,age:number){
+  if(age<0||age>=.53)return;
+  const {foot:P}=placement(e);
+  for(let k=0;k<6;k++){
+    const b=plungePetalBeat(age,k);if(b.power<.004)continue;
+    // Opposed sectors give the contact a single recognizable silhouette.
+    const theta=.25+Math.floor(k/2)*Math.PI/3+(k%2)*Math.PI;
+    const profile=(q:number,w:number):Point=>{
+      const a=theta+.19*Math.sin(Math.PI*q)+.07*b.u;
+      const envelope=Math.sin(Math.PI*q)**.67;
+      const rr=b.radius+b.reach*q,off=w*b.width*envelope;
+      const p=P(Math.sin(a)*rr+Math.cos(a)*off,.12,Math.cos(a)*rr-Math.sin(a)*off);
+      p[1]+=Math.max(.02,b.rise*(q**.8)*(.78+.22*envelope)-Math.abs(w)*.40*b.rise*envelope);
+      return p;
+    };
+    const alpha=(q:number)=>b.power*(.40+.60*Math.sin(Math.PI*q)**.52)*(1-smooth((q-.82)/.18));
+    for(let i=0;i<8;i++){
+      const a=i/8,c=(i+1)/8,A=profile(a,0),B=profile(c,0),fa=alpha(a),fb=alpha(c);
+      band(m,profile(a,-1),profile(c,-1),B,A,0x3461df,0xa7efff,fa*.23,fb*.23,fb*.83,fa*.83);
+      band(m,A,B,profile(c,1),profile(a,1),0x92eaff,0x364cda,fa*.88,fb*.88,fb*.21,fa*.21);
+    }
+    ray(m,profile(.16,0),profile(.88,0),.032,.006,b.power*.85,b.power*.45,0x4ab7ff,0xeaffff,3.8);
+  }
+}
+
 // A concave sheet of water-light. The low rim is evaluated in the local
 // terrain frame. Its scallops and taller, folded tongues follow different
 // radial speeds, so the profile changes as the wave travels and goes flat.
@@ -134,72 +216,57 @@ export function plungeColumn(m:Mesh,e:WindEvent,t:number){
     const columnPower=start*(1-smooth((age-.13)/.37));
     diveBlade(m,point,.15,0,6.4+.55*smooth(age/.13),.71+.30*smooth(age/.19),
       1.65+age*1.6,columnPower,.47);
-    // Two pointed fins break away from the core on impact. They are
-    // rooted at the physical landing point and spread along the tangent
-    // plane of the strike, not attached to either hand.
-    const spread=smooth((age-.035)/.15);
-    const fin=columnPower*smooth((age-.025)/.07)*(1-smooth((age-.20)/.28));
-    for(const side of [-1,1]){
-      const root=point(0,.16,.03);
-      const waist=point(side*(.17+.28*spread),.95+.37*spread,.12);
-      const inner=point(side*(.29+.17*spread),2.63+.31*spread,.20);
-      const tip=point(side*(.58+1.14*spread),2.89+.65*spread,.32);
-      const low=point(side*(.54+.62*spread),.17,.16);
-      m.vertex(root,0xc0fbff,fin*.94);m.vertex(waist,0x71dfff,fin*.86);m.vertex(low,0x286aff,fin*.10);
-      m.vertex(waist,0xb7faff,fin*.86);m.vertex(tip,0x438bff,fin*.68);m.vertex(low,0x2545d4,fin*.15);
-      m.vertex(root,0x9deaff,fin*.85);m.vertex(inner,0x72baff,fin*.28);m.vertex(tip,0x89eaff,fin*.65);
-      ray(m,root,waist,.029,.045,fin,fin,0x4caeff,0xeaffff,3);
-      ray(m,waist,tip,.045,.009,fin,fin*.38,0x5ba5ff,0xd4faff,3.8);
-    }
+    plungeFins(m,e,age);
     ray(m,point(0,2.4,.48),point(0,6.6,.47),.023,.008,lingering*.69,0,0x794fff);
     flare(m,point(0,1.84,.50),R,.77,lingering*.72,0x4470ff);
   }
   flare(m,C,R,1.62+strike*.63,strike,0x8dbbff,0xffffee,1.28);
   if(strike>.07)flare(m,C,R,.98,strike*.72,0xffd164,0xfffee7,1.56);
   if(lingering<.005)return;
-  const contour=(a:number)=>{
-    const scallop=.068*Math.sin(5*a+age*7)+.042*Math.sin(9*a-age*5)+.028*Math.cos(17*a+age*6);
-    return r*(1+scallop*wave);
-  };
+  const front=(a:number)=>plungeFrontProfile(a,age,wave);
   const path=(a:number,scale:number,h:number)=>{
-    const rr=contour(a)*scale;
+    const rr=r*front(a).radius*scale;
     return P(Math.sin(a)*rr,h,Math.cos(a)*rr);
   };
   for(let i=0;i<76;i++){
     const a=TAU*i/76+age*.47,b=a+TAU/76;
-    const crest=.18+.82*(.5+.5*Math.sin(7*a+age*5))**2;
-    const h=.116+.19*crest*wave;
-    const fa=wave*(.44+.56*crest),material=plungeWaveMaterial(a,age);
-    const A=path(a,1,h),B=path(b,1,h);
+    const l=front(a),q=front(b),material=plungeWaveMaterial(a,age);
+    const fa=wave*l.shine,fb=wave*q.shine;
+    const A=path(a,1,l.height),B=path(b,1,q.height);
     const a0=path(a,.44,.096),b0=path(b,.44,.096);
-    band(m,a0,b0,B,A,0x2119ad,0x1c69ff,wave*material.inner,wave*material.inner,fa*material.outer,fa*material.outer);
-    band(m,A,B,path(b,1.22,.11),path(a,1.22,.11),0x36deff,0x3135ff,fa,fa,0,0);
-    m.vertex(S,0xabfcff,wave*material.core);m.vertex(b0,0x673dfe,wave*.14);m.vertex(a0,0x673dfe,wave*.14);
-    ray(m,A,B,.061,.053,fa,fa,0x4751fa,0xc9faff,4);
-    if(i%19<12){
-      const offset=.57+.18*Math.sin(a*5-age*12);
-      const f=lingering*material.seam;
-      ray(m,path(a,offset,.135),path(b,offset,.135),material.seamWidth,.90*material.seamWidth,f,f,0x3376e8,0xd4faff,3.8);
+    const shoulderA=path(a,1-l.lip,.13+.25*l.crest*wave),shoulderB=path(b,1-q.lip,.13+.25*q.crest*wave);
+    const outerA=path(a,l.reach,.105),outerB=path(b,q.reach,.105);
+    // The bevel rolls over and falls back toward the floor. No flat broad
+    // polygon from the centre to the outer rim: the world shows through.
+    band(m,a0,b0,shoulderB,shoulderA,0x2119ad,0x2864eb,wave*material.inner,wave*material.inner,fa*.42,fa*.42);
+    band(m,shoulderA,shoulderB,B,A,0x3c7ef4,0x8feaff,fa*.42,fb*.42,fb*.88,fa*.88);
+    band(m,A,B,outerB,outerA,0x6ce1ff,0x4135d5,fa*.82,fb*.82,0,0);
+    if(l.crest>.018||q.crest>.018)ray(m,A,B,.025+.035*l.crest,.025+.035*q.crest,fa*.83,fb*.83,0x4168ff,0xeaffff,4.2);
+    // A very clear core, still adhering to the actual ground.
+    band(m,path(a,.18,.09),path(b,.18,.09),b0,a0,0x5c71ed,0x673dfe,wave*.055,wave*.055,wave*.13,wave*.13);
+  }
+  // Coherent internal streamlets bend around each lobe, then outrun it.
+  // They replace the old discontinuous near-circular seams rather than
+  // layering a second hit. Width, bend and tail are independently tapered.
+  for(let k=0;k<4;k++){
+    const u=smooth((age-.075-.018*k)/.41);
+    const power=lingering*smooth((age-.045-.018*k)/.09)*(1-smooth((age-.29)/.48));
+    if(power<.004)continue;
+    const center=k*TAU/4+.21+age*.68;
+    const curve=(s:number,w=0)=>{
+      const a=center+(s-.5)*(.82+.49*u)+.25*Math.sin(s*Math.PI)*(k%2?1:-1);
+      const spread=.39+.56*s+.28*u;
+      return path(a,spread+w*(.15+.09*u)*Math.sin(s*Math.PI),.12+.09*Math.sin(s*Math.PI));
+    };
+    const mask=(s:number)=>power*Math.sin(s*Math.PI)**.62;
+    for(let i=0;i<16;i++){
+      const a=i/16,b=(i+1)/16,fa=mask(a),fb=mask(b),A=curve(a),B=curve(b);
+      band(m,curve(a,-1),curve(b,-1),B,A,0x2545d4,0x7ad8ff,0,0,fb*.78,fa*.78);
+      band(m,A,B,curve(b,.76),curve(a,.76),0xaafaff,0x385bf2,fa*.68,fb*.68,0,0);
+      ray(m,A,B,.022,.024,fa*.78,fb*.78,0x4c80ff,0xe6ffff,3.8);
     }
   }
-  for(let i=0;i<13;i++){
-    const a=TAU*(i+.34*seed01(i*5))/13+.14;
-    const u=clamp((age-.046-seed01(i+8)*.081)/.311);
-    const power=Math.sin(Math.PI*u)**.91;
-    if(power<.005)continue;
-    const angle=(a:number,dist:number,h:number)=>P(Math.sin(a)*dist,.088+h,Math.cos(a)*dist);
-    const h=(.61+.82*seed01(i+16))*power;
-    const radius=.56+r*(.34+.31*seed01(i*3));
-    const span=.114+.09*seed01(i+4);
-    const flip=Math.sin(a*4)>.12?1:-1;
-    const L=angle(a-span,radius*.92,0),B=angle(a+span,radius*.78,.028);
-    const M=angle(a,radius+.32,h*.27),T=angle(a+flip*.076,radius+h*.84+.68*u,h);
-    const C=angle(a-flip*.061,radius+.14,h*.56);
-    band(m,L,M,T,C,0x2744d8,0x6eedff,power*.3,power*.72,power*.84,power*.7);
-    band(m,M,B,C,T,0x91fcff,0x204ef3,power*.88,power*.32,power*.37,power*.95);
-    ray(m,M,T,.069,.004,power,power*.39,0x497fff,0xffffff,3.8);
-    if(i%3===0)flare(m,T,R,.63,power*.73,0x568bff);
-  }
+  plungePetals(m,e,age);
 }
 
 // Each recalled blade has a genuine travelling pose with a tangent-aligned
@@ -298,6 +365,21 @@ export function recallVortexBeat(n:number,k:number,age:number){
   const rotation=(k%2?1:-1)*(.24+1.62*u)+k*TAU/Math.max(1,n);
   return {power,radius,h,rotation,u};
 }
+// The returned blade wake is one travelling pressure crest, with a
+// tapered leading lip and a retreating tail. It now completes a broad
+// tilted loop before peeling off instead of fading a rigid opaque ribbon.
+// Timing and count are still controlled solely by the actual recall event.
+export function recallRibbonProfile(q:number,u:number,k:number){
+  const progress=clamp(q),travel=clamp(u);
+  const phase=smooth(travel/.27),head=.22+.78*phase;
+  const tail=.62*smooth((travel-.32)/.68);
+  const moving=smooth((head-progress+.08)/.20)*smooth((progress-tail+.09)/.23);
+  const envelope=Math.sin(Math.PI*progress)**.68;
+  const crest=clamp((progress-tail)/Math.max(.09,head-tail));
+  const shoulder=smooth(crest/.35)*(1-smooth((crest-.72)/.28));
+  return {mask:moving*envelope,width:(.31+.69*shoulder)*envelope*(1-.38*travel),
+    tilt:.36+.39*phase+(.14*k),lip:.29+.71*shoulder};
+}
 function recallVortex(m:Mesh,e:WindEvent,age:number,n:number){
   const {foot:P}=placement(e);
   for(let k=0;k<n;k++){
@@ -305,21 +387,27 @@ function recallVortex(m:Mesh,e:WindEvent,age:number,n:number){
     if(power<.004)continue;
     const sign=k%2?-1:1;
     const path=(q:number,w:number):Point=>{
-      const a=rotation+sign*(q-.5)*TAU*(.56+.16*smooth(u/.55));
-      const taper=Math.sin(Math.PI*q)**.67;
-      const r=radius+w*.41*taper;
-      const y=h+.35*Math.sin(a+.8*k)+.21*Math.sin(q*TAU)+w*.67*taper;
+      const profile=recallRibbonProfile(q,u,k);
+      const a=rotation+sign*(q-.5)*TAU*(.69+.20*smooth(u/.55));
+      const r=radius*(.86+.14*Math.cos(a+.39*k))+w*.62*profile.width;
+      const vertical=profile.tilt*Math.sin(a+.8*k)+.20*Math.sin(q*TAU);
+      const y=h+vertical+w*.71*profile.width;
       return P(r*Math.sin(a),y,r*Math.cos(a));
     };
-    const tint=mix(shadowColors[k],0x40b8ff,.65);
-    const mask=(q:number)=>power*Math.sin(Math.PI*q)**.54;
+    const tint=mix(shadowColors[k],0x40b8ff,.71);
+    const mask=(q:number)=>power*recallRibbonProfile(q,u,k).mask;
     for(let i=0;i<38;i++){
       const a=i/38,b=(i+1)/38,fa=mask(a),fb=mask(b);
+      if(fa+fb<.004)continue;
       const A=path(a,0),B=path(b,0);
-      const width=.63*(1-.46*u);
-      band(m,path(a,-width),path(b,-width),B,A,tint,0x68d8ff,0,0,fb*.64,fa*.64);
-      band(m,A,B,path(b,width*.44),path(a,width*.44),0xc5ffff,tint,fa*.73,fb*.73,0,0);
-      ray(m,A,B,.025,.025,fa*.88,fb*.88,tint,0xebffff,3.8);
+      const pa=recallRibbonProfile(a,u,k),pb=recallRibbonProfile(b,u,k);
+      // A broad, soft base and narrower pressure bevel; the bevel travels
+      // along the same broken loop instead of floating as an extra object.
+      const I=path(a,-.42),J=path(b,-.42);
+      band(m,path(a,-1.34),path(b,-1.34),J,I,0x3461df,tint,0,0,fb*.51,fa*.51);
+      band(m,I,J,B,A,tint,0xa0eaff,fa*.51,fb*.51,fb*.84,fa*.84);
+      band(m,A,B,path(b,.62),path(a,.62),0xe0ffff,tint,fa*.79,fb*.79,0,0);
+      ray(m,A,B,.011+.023*pa.lip,.011+.023*pb.lip,fa*pa.lip,fb*pb.lip,tint,0xf5ffff,3.8);
     }
   }
 }
@@ -390,6 +478,39 @@ function sealWingGuard(m:Mesh,P:(x:number,y:number,d?:number)=>Point,h:number,f:
     ray(m,root,tip,.010,.003,f*.44,f*.18,0x5577ef,0xe6eaff,2.4);
   }
 }
+// Same winged blade during descent and the first quarter-second after
+// contact. Interpolate the actual silhouette and material, not two
+// independently appearing swords at different angles or heights.
+export function sealEchoPose(age:number){
+  const settle=smooth(age/.26);
+  return {settle,angle:mixPoint(.76,.63+.36*age,settle),hover:(.13+.067*Math.sin(age*3.1))*settle};
+}
+function sealBladeBody(m:Mesh,L:(x:number,y:number,d?:number)=>Point,R:Point,opacity:number,rest:number,scale:number,fall:number,idlePulse=1){
+  if(opacity<.002)return;
+  const n=(a:number,b:number)=>mixPoint(a,b,rest);
+  const c=(a:number,b:number)=>mix(a,b,rest);
+  const light=shadowColors[0],mid=mix(light,0x171346,.53),hot=core[0];
+  const h=n(3*scale,2.63),T=L(0,n(0,.045)),G=L(0,h),H=L(0,h+n(.48,.63));
+  for(const s of [-1,1]){
+    const A=L(s*n(.22*scale,.17),n(.72,.84)),B=L(s*n(.15*scale,.17*.73),h-n(.19,.06));
+    for(const z of [-1,1]){
+      const ridge=L(0,n(1.42,1.24),z*n(.12,.104));
+      m.vertex(T,c(0xe9efff,hot),opacity*n(1,.76));m.vertex(A,c(0x765dff,light),opacity*n(.84,.68));m.vertex(ridge,c(0x3833c7,mid),opacity*n(.8,.61));
+      m.vertex(ridge,c(0x3335b6,mid),opacity*n(.8,.61));m.vertex(A,c(0xaa9bff,light),opacity*n(.75,.68));m.vertex(B,c(0x5d56ff,hot),opacity*n(.9,.51));
+      m.vertex(ridge,c(0x4d47e7,mid),opacity*n(.78,.61));m.vertex(B,c(0xe6e1ff,hot),opacity*n(.87,.51));m.vertex(G,c(0x9265ff,mid),opacity*n(.6,.36));
+      const edge=opacity*(z===-1?1:rest);
+      if(edge>.002){
+        ray(m,T,A,.017,n(.041,.031),edge,edge,c(0x9071ff,light),c(0xffffff,hot),n(4,3.5));
+        ray(m,A,B,n(.041,.028),n(.025,.021),edge,edge,c(0x7874ff,light),c(0xe7eeff,hot),n(4,3.5));
+      }
+    }
+  }
+  sealWingGuard(m,L,h,opacity);
+  ray(m,T,G,n(.022,.019),n(.035,.022),opacity*n(1,.75),opacity*n(1,.56),c(0x6959ff,light),c(0xf1edff,hot),n(3,3.5));
+  ray(m,G,H,n(.055,.038),n(.018,.019),opacity*n(.7,1),opacity,c(0xa990ff,light),c(0xffffff,hot),n(4,3.5));
+  const center=L(0,h+n(0,.04),n(0,-.11));
+  flare(m,center,R,n(.47+.70*fall,.36),opacity*n(1,idlePulse),c(0xa988ff,light),c(0xffffff,hot),n(1.3,1));
+}
 // Idle sword echoes are thinner and dimmer than actively cast blades.
 // Each has a different guard, silhouette, core colour and ground seal.
 export function shadowSword(m:Mesh,e:WindEvent,t:number,charge?:RecallCharge,departure?:{opacity:number;lift:number;lean:number;heading:number}){
@@ -400,9 +521,10 @@ export function shadowSword(m:Mesh,e:WindEvent,t:number,charge?:RecallCharge,dep
   const fade=smooth(age/.18)*(1-smooth((age-7.9)/1.1));
   const pull=recallChargeBeat(e,t,charge);
   const f=fade*(.67+.33*(1-smooth((age-.29)/.58)))* (1+.25*pull.power)*(departure?.opacity??1);
-  const a=age*.36+.63+.23*variant;
+  const arrival=variant===0&&age<.26?sealEchoPose(age):undefined;
+  const a=arrival?.angle??(age*.36+.63+.23*variant);
   const sa=Math.sin(a),ca=Math.cos(a);
-  const hover=.13+.067*Math.sin(age*3.1);
+  const hover=arrival?.hover??(.13+.067*Math.sin(age*3.1));
   const X=(x:number,y:number,d=0):Point=>{
     const v=P(x*ca+d*sa,hover+y,d*ca-x*sa);
     if(departure){
@@ -413,6 +535,11 @@ export function shadowSword(m:Mesh,e:WindEvent,t:number,charge?:RecallCharge,dep
     return v;
   };
   const w=[.17,.146,.204][variant],ht=[2.92,3.17,2.84][variant];
+  if(arrival){
+    const opacity=mixPoint(departure?.opacity??1,f,arrival.settle);
+    const {R}=placement(e);
+    sealBladeBody(m,X,[mixPoint(R[0],ca,arrival.settle),0,mixPoint(R[2],-sa,arrival.settle)],opacity,arrival.settle,1,1,.71+.28*Math.sin(age*6));
+  }else{
   const T=X(0,.045),H=X(0,ht-.29),C=X(0,ht+.34);
   for(const s of [-1,1]){
     const A=X(s*w,.84),B=X(s*w*.73,ht-.35);
@@ -435,6 +562,7 @@ export function shadowSword(m:Mesh,e:WindEvent,t:number,charge?:RecallCharge,dep
   ray(m,H,C,.038,.019,f,f,light,hot);
   const highlight=X(0,ht-.25,-.11);
   flare(m,highlight,[ca,0,-sa],.36,f*(.71+.28*Math.sin(age*6)),light,hot);
+  }
   if(pull.power>.004){
     // Fine rotating ribbons run from each blade's own tip to its guard.
     // The bright front accelerates up the blade, while its tail tapers.
@@ -471,7 +599,7 @@ export function sealDescent(age:number){
   const glow=reveal*(1-smooth((age-.603)/.048));
   return {tip,glow,fall,reveal};
 }
-export function incomingSealBlade(m:Mesh,e:WindEvent,t:number){
+export function incomingSealBlade(m:Mesh,e:WindEvent,t:number,landed=false){
   const age=t-e.time;
   if(age<.085||age>=.651)return;
   const {tip,glow,fall,reveal}=sealDescent(age);
@@ -480,22 +608,9 @@ export function incomingSealBlade(m:Mesh,e:WindEvent,t:number){
   const angle=.76+1.08*(1-fall),ca=Math.cos(angle),sa=Math.sin(angle);
   const L=(x:number,y:number,d=0)=>P(x*ca+d*sa,tip+y,d*ca-x*sa);
   const scale=.8+.2*reveal,h=3.0*scale;
-  const T=L(0,0),G=L(0,h),H=L(0,h+.48);
-  for(const s of [-1,1]){
-    const A=L(s*.22*scale,.72),B=L(s*.15*scale,h-.19);
-    for(const z of [-1,1]){
-      const ridge=L(0,1.42,z*.12);
-      m.vertex(T,0xe9efff,glow);m.vertex(A,0x765dff,glow*.84);m.vertex(ridge,0x3833c7,glow*.8);
-      m.vertex(ridge,0x3335b6,glow*.8);m.vertex(A,0xaa9bff,glow*.75);m.vertex(B,0x5d56ff,glow*.9);
-      m.vertex(ridge,0x4d47e7,glow*.78);m.vertex(B,0xe6e1ff,glow*.87);m.vertex(G,0x9265ff,glow*.6);
-    }
-    ray(m,T,A,.017,.041,glow,glow,0x9071ff,0xffffff,4.0);
-    ray(m,A,B,.041,.025,glow,glow,0x7874ff,0xe7eeff,4.0);
-  }
-  sealWingGuard(m,L,h,glow);
-  ray(m,T,G,.022,.035,glow,glow,0x6959ff,0xf1edff,3);
-  ray(m,G,H,.055,.018,glow,glow*.7,0xa990ff,0xffffff,4);
-  flare(m,G,R,.47+.70*fall,glow,0xa988ff,0xffffff,1.3);
+  // The committed shadow owns the new body on the very frame of impact.
+  // Keep the old descent rays' authored fade, without a dark body gap.
+  if(!landed)sealBladeBody(m,L,R,reveal,0,scale,fall);
   // A pair of lengthening trails makes the drop readable from near and far.
   const trail=glow*smooth((age-.32)/.10);
   ray(m,L(0,.14),L(0,h+3.1*fall),.17,.003,trail,0,0x7d69ff,0xf1eaff,6);

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Остров ветров",
     "slug": "my-app",
-    "version": "1.0.0",
+    "version": "0.0.174",
     "orientation": "landscape",
     "icon": "./assets/images/icon.png",
     "scheme": "myapp",

@@ -1,6 +1,6 @@
 {
   "name": "my-app",
-  "version": "1.0.0",
+  "version": "0.0.174",
   "main": "expo-router/entry",
   "dependencies": {
     "@expo/ui": "~58.2.0",

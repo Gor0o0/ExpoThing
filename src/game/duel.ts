@@ -3,6 +3,7 @@ import { attackDuration, attackImpactPhase, smooth } from './animation';
 import type { WindEvent } from './effects';
 import { band, flare, ray, seed01 } from './light';
 import { placement } from './placement';
+import { height } from './island';
 
 const peak=(t:number,c:number,w:number)=>Math.exp(-(((t-c)/w)**2));
 
@@ -16,6 +17,41 @@ export function openingCutMaterial(age:number){
   const u=clamp(age/.437),energy=smooth(age/.055)*(1-smooth((u-.39)/.61));
   return {tilt:.48,width:.86+.40*energy,face:.91+.08*energy,lip:.32+.38*energy,energy};
 }
+// The second, returning blade reads as a short wide fan of cyan pressure
+// at its own release. The leading diagonal stays narrow; this is the
+// contrasting sheet in the two-cut silhouette, not a third attack.
+export function returningCutMaterial(age:number){
+  const u=clamp(age/.51),energy=smooth(age/.055)*(1-smooth((u-.34)/.66));
+  return {tilt:-.58,width:.76+1.17*energy,shoulder:.55+.36*energy,face:.91+.08*energy,energy};
+}
+// A returning edge leaves a single wide, curling pressure membrane.
+// This is the after-image of the same sweep, not another strike. Its
+// transparent outer surface moves independently of the character and
+// retracts with the original second-cut lifetime.
+export function returningVeilBeat(age:number){
+  const travel=smooth((age-.045)/.32);
+  return {power:smooth((age-.045)/.086)*(1-smooth((age-.235)/.225)),
+    spread:.34+.97*travel, fold:.14+.78*travel, travel};
+}
+// The thin wake is shed from the opening stroke, not tethered to the
+// moving hand. Its three strands peel toward the far end of the cut,
+// twist apart in depth and lose light before the original blade expires.
+export function openingWakeBeat(age:number,k:number){
+  const local=age-(.035+.026*k);
+  const u=smooth(local/(.31-.018*k));
+  const power=smooth(local/.082)*(1-smooth((age-.245-k*.012)/(.192-k*.012)));
+  return {u,power:power*(1-.18*k),head:smooth((local+.02)/.13),tail:smooth((age-.14)/.295),separation:.16+.81*u};
+}
+// Concentrate pressure in the *moving* section of the blade rather than
+// stretching a constant white tube along the entire arc. The leading
+// tip and peeling tail narrow independently. No extra mesh or hit.
+export function cutPressureProfile(q:number,head:number,tail:number,u:number){
+  const progress=clamp((q-tail)/Math.max(.055,head-tail));
+  const crest=smooth(progress/.31)*(1-smooth((progress-.72)/.28));
+  const taper=1-.28*smooth((u-.39)/.61);
+  return {crest,width:(.50+.67*crest)*taper,edge:(.013+.033*crest)*taper,
+    light:.78+.22*crest};
+}
 function crescent(m:Mesh,e:WindEvent,age:number,second:boolean){
   const first=e.combo===1;
   const a=age-(second?.137:0),duration=first?.437:second?.51:.59;
@@ -24,17 +60,21 @@ function crescent(m:Mesh,e:WindEvent,age:number,second:boolean){
   const {point:P,R}=placement(e);
   const sense=first||second?1:-1;
   const material=openingCutMaterial(a);
-  const tilt=first?material.tilt:second?-1.07:.77;
+  const returning=returningCutMaterial(a);
+  const tilt=first?material.tilt:second?returning.tilt:.77;
   const ct=Math.cos(tilt),st=Math.sin(tilt);
   const head=smooth((a+.018)/.127);
   const tail=smooth((u-.29)/.74);
   const fade=(.38+.62*smooth(a/.036))*(1-smooth((u-.55)/.45));
   const reach=2.82+1.06*(1-(1-u)**2);
   const path=(q:number,w:number):Point=>{
-    const angle=(q-.5)*(first?2.16:2.70);
-    const x=sense*reach*Math.sin(angle);
-    const h=(first?-.53:second?.41:-.60)*(1-Math.cos(angle)*1.51)+w;
-    const d=.77+3.89*a+.68*(1-Math.cos(angle))+.54*Math.sin(angle)-w*.73;
+    const angle=(q-.5)*(first?2.16:2.70),sa=Math.sin(angle),ca=Math.cos(angle);
+    const x=sense*reach*sa;
+    // The feathered face twists in depth along the blade, rather than
+    // sliding like a single flat card. Its original bright spine stays.
+    const roll=(first?.29:second?-.30:.21)*(1-u)*sa;
+    const h=(first?-.53:second?.41:-.60)*(1-ca*1.51)+w*(1+.37*roll);
+    const d=.77+3.89*a+.68*(1-ca)+.54*sa-w*(.73+roll);
     const drift=(first?-.68:second?.78:.16)*(1-u);
     return P(x*ct-h*st+drift,1.47+.47*u+x*st+h*ct,d);
   };
@@ -46,16 +86,17 @@ function crescent(m:Mesh,e:WindEvent,age:number,second:boolean){
     // The cutting edge retains its thin white core, but the pressure face
     // is a broad, tapered cyan wedge instead of a pair of faint lines.
     // The returning arc has a slightly different width and timing.
-    const w=(first?material.width:second?.76:1.04)*sense*(1-.64*u);
-    const taper=(v:number)=>Math.sin(Math.PI*v)**.86*(.52+.48*Math.sin(Math.PI*v*.72));
-    const wa=w*taper(q),wb=w*taper(k);
+    const w=(first?material.width:second?returning.width:1.04)*sense*(1-.64*u);
+    const taper=(v:number)=>Math.sin(Math.PI*v)**(second?.64:.86)*(second?.55+.45*smooth(v/.68):.52+.48*Math.sin(Math.PI*v*.72));
+    const pressureA=cutPressureProfile(q,head,tail,u),pressureB=cutPressureProfile(k,head,tail,u);
+    const wa=w*taper(q)*pressureA.width,wb=w*taper(k)*pressureB.width;
     const innerA=path(q,.38*wa),innerB=path(k,.38*wb);
-    const shoulder=first?.55+.26*material.energy:.55;
-    const glow=first?material.face:.91;
-    band(m,path(q,wa),path(k,wb),innerB,innerA,first?0x2053df:0x1745dd,first?0x22bdf4:0x159cf4,0,0,fb*shoulder,fa*shoulder);
-    band(m,innerA,innerB,b,p,first?0x22bdf4:0x159cf4,first?0xb3faff:0x65eaff,fa*shoulder,fb*shoulder,fb*glow,fa*glow);
+    const shoulder=first?.55+.26*material.energy:second?returning.shoulder:.55;
+    const glow=first?material.face:second?returning.face:.91;
+    band(m,path(q,wa),path(k,wb),innerB,innerA,first?0x2053df:0x1745dd,first||second?0x22bdf4:0x159cf4,0,0,fb*shoulder,fa*shoulder);
+    band(m,innerA,innerB,b,p,first||second?0x22bdf4:0x159cf4,first?0xb3faff:second?0xbafaff:0x65eaff,fa*shoulder,fb*shoulder,fb*glow,fa*glow);
     band(m,path(q,-.16*wa),path(k,-.16*wb),b,p,0x307bf9,0xc8ffff,0,0,fb*.92,fa*.92);
-    ray(m,p,b,.041,.041,fa,fb,0x19b7ff,0xf5ffff,4.5);
+    ray(m,p,b,pressureA.edge,pressureB.edge,fa*pressureA.light,fb*pressureB.light,0x19b7ff,0xf5ffff,4.5);
     // A restrained detached refractive lip follows the real sweep,
     // vanishing sooner than the blade. No actor-attached ghost meshes.
     const lip=smooth(a/.065)*(1-smooth((u-.33)/.44));
@@ -64,6 +105,73 @@ function crescent(m:Mesh,e:WindEvent,age:number,second:boolean){
       const opacity=first?material.lip:.32;
       ray(m,path(q,offset*wa),path(k,offset*wb),.009,.009,fa*lip*opacity,fb*lip*opacity,0x5ebdff,0xc7f7ff,2.4);
     }
+  }
+  if(second){
+    const veil=returningVeilBeat(a);
+    if(veil.power>.003){
+      // Offset the far shoulder along the existing slash; broad at the
+      // leading half, feathering to nothing at both tips. In contrast
+      // to the bright bevel, this surface is softly luminous and folded
+      // in depth so it shows the volume travelling beyond the sword.
+      const Q=(q:number,w:number):Point=>{
+        const envelope=Math.sin(Math.PI*q)**.8;
+        const ridge=.43+.54*smooth(q/.78);
+        const depth=w*veil.spread*envelope*ridge;
+        const p=path(q,(.67+depth)*envelope*(1-.46*u));
+        const curl=Math.sin(q*Math.PI*1.38)*veil.fold*depth;
+        p[0]+=Math.sin(e.angle)*(.26+veil.travel*.67+curl);
+        p[2]+=Math.cos(e.angle)*(.26+veil.travel*.67+curl);
+        p[1]+=.14+(.16+veil.travel*.40)*envelope+depth*.18;
+        return p;
+      };
+      const opacity=(q:number)=>veil.power*mask(q)*(.50+.50*smooth(q/.65));
+      for(let j=0;j<30;j++){
+        const q=j/30,v=(j+1)/30,fa=opacity(q),fb=opacity(v);
+        if(fa+fb<.004)continue;
+        const A=Q(q,.38),B=Q(v,.38);
+        band(m,Q(q,-.15),Q(v,-.15),B,A,0x2a55d7,0x76daff,0,0,fb*.64,fa*.64);
+        band(m,A,B,Q(v,1.14),Q(q,1.14),0x76daff,0x4d80e9,fa*.64,fb*.64,0,0);
+        if(j>6&&j<27)ray(m,A,B,.010,.008,fa*.42,fb*.42,0x59baff,0xd4f8ff,3.2);
+      }
+    }
+  }
+  if(first)for(let k=0;k<3;k++){
+    const wake=openingWakeBeat(a,k);if(wake.power<.004)continue;
+    // Phase offsets let the fine filaments diverge instead of drawing
+    // three concentric strokes. The existing face is left untouched.
+    const W=(q:number,w=0):Point=>{
+      const p=path(q,0),env=Math.sin(Math.PI*q)**.67;
+      const turn=q*TAU*1.14+k*TAU/3-2.9*wake.u;
+      const r=wake.separation*(.43+.64*env);
+      p[0]+=R[0]*(.26*wake.u+r*Math.cos(turn)*.43);
+      p[2]+=R[2]*(.26*wake.u+r*Math.cos(turn)*.43);
+      p[0]+=Math.sin(e.angle)*(.20+.80*wake.u+.18*Math.sin(turn));
+      p[2]+=Math.cos(e.angle)*(.20+.80*wake.u+.18*Math.sin(turn));
+      p[1]+=.22+.65*wake.u+r*Math.sin(turn)*.57+w;
+      return p;
+    };
+    const opacity=(q:number)=>wake.power*Math.sin(Math.PI*q)**.70*smooth((wake.head-q+.06)/.15)*smooth((q-wake.tail+.08)/.19);
+    for(let i=0;i<16;i++){
+      const f=i/16,g=(i+1)/16,fa=opacity(f),fb=opacity(g);
+      if(fa+fb<.004)continue;
+      const A=W(f),B=W(g),width=.055+.052*wake.u;
+      band(m,W(f,-width),W(g,-width),B,A,0x3b7cde,0x8ddcff,0,0,fb*.25,fa*.25);
+      ray(m,A,B,.014,.014,fa*.66,fb*.66,0x5bb5ff,0xdfffff,3.8);
+    }
+  }
+  if(first)for(let k=0;k<11;k++){
+    // Brief needles are carried along the departing cutting edge, not
+    // emitted from an enemy on contact. Staggered speed, width and decay
+    // are fixed at release so a missed attack has exactly the same wake.
+    const seed=seed01(k*7+e.id*11),delay=.105+.062*seed;
+    const local=a-delay,life=.16+.073*seed01(k*13+2);
+    if(local<=0||local>=life)continue;
+    const v=local/life,opacity=smooth(v/.20)*(1-smooth((v-.38)/.62));
+    const q=.55+.35*seed01(k*23+4),start=path(q,0),tip=path(Math.min(1,q+.1),0);
+    const d:Point=[tip[0]-start[0],tip[1]-start[1],tip[2]-start[2]];
+    const len=Math.hypot(...d)||1,travel=.16+v*(.68+seed*.64),length=.26+.38*seed;
+    const pos=(n:number):Point=>[start[0]+d[0]/len*n+Math.sin(e.angle)*(.37+.53*v),start[1]+d[1]/len*n+.28+.70*seed+.24*v,start[2]+d[2]/len*n+Math.cos(e.angle)*(.37+.53*v)];
+    ray(m,pos(travel),pos(travel+length),.006,.013,opacity*.12,opacity*.86,0x6da6ff,0xeaffff,3.8);
   }
   flare(m,path(head,0),R,.43,fade*peak(a,.081,.05),0x6dcfff,0xf5ffff,1.8);
 }
@@ -146,6 +254,90 @@ function apertureExit(m:Mesh,e:WindEvent,age:number){
   }
 }
 function mixPoseLocal(a:number,b:number,u:number){return a+(b-a)*u;}
+// A compact focusing aperture forms only while energy crosses the gap.
+export function gateFocusBeat(age:number){
+  const b=gateBeat(age),link=gateLinkBeat(age).power;
+  const power=b.fade*b.open*(1-b.collapse)*Math.max(.92*peak(age,.19,.075),.85*peak(age,.48,.06),peak(age,.63,.079),.70*link);
+  return {power,scale:.76+.24*power,twist:.10+.27*Math.sin(age*7.4)};
+}
+function gateFocus(m:Mesh,e:WindEvent,age:number,h:number){
+  const focus=gateFocusBeat(age);
+  if(focus.power<.008)return;
+  const {point:P}=placement(e);
+  const c=Math.cos(focus.twist),s=Math.sin(focus.twist);
+  const V=(x:number,y:number,d=0)=>P(c*x+s*d,h+y,-s*x+c*d-.08);
+  const scale=focus.scale,power=focus.power;
+  const vertex=(i:number,q=1)=>V(Math.sin(i*TAU/4)*1.80*scale*q,Math.cos(i*TAU/4)*1.20*scale*q);
+  const front=V(0,0,-.38),back=V(0,0,.38);
+  for(let i=0;i<4;i++){
+    const a=vertex(i),b=vertex(i+1);
+    // Keep the opening transparent: bevels frame the moving energy, rather
+    // than hide the actor or mimic a third enemy-hit flash.
+    band(m,a,b,vertex(i+1,.82),vertex(i,.82),0x2989ff,0xdfffff,power*.72,power*.72,power*.38,power*.38);
+    ray(m,a,b,.035+.027*power,.035+.027*power,power,power,0x52d5ff,0xf5ffff,3.8);
+    ray(m,a,back,.018,.009,.42*power,.16*power,0x5d7acb,0xb0eeff,2);
+    ray(m,a,front,.015,.006,.42*power,.15*power,0x3da9fd,0xeaffff,2);
+  }
+  ray(m,V(0,-1.20*scale),front,.015,.048,.30*power,.75*power,0x368aff,0xf5ffff,3);
+  ray(m,front,V(0,1.20*scale),.048,.015,.75*power,.27*power,0x368aff,0xf5ffff,3);
+}
+// The opposing apertures define a tall, transparent pressure corridor.
+// Connect their actual upper and lower tips rather than draw a screen
+// rectangle: orbiting the camera still reveals the same world-space plane.
+export function gateCorridor(m:Mesh,e:WindEvent,age:number){
+  if(e.combo!==3||age<0||age>=1.05)return;
+  const b=gateBeat(age),power=gateLinkBeat(age).power;
+  if(power<.009)return;
+  const {point:P}=placement(e);
+  const h=1.95+.19*b.open+.27*Math.sin(age*5.7),ry=1.93+.24*b.pulse;
+  const line=(u:number,v:number):Point=>P(b.spread*(2*u-1),h+ry*v,.27*(2*u-1)*Math.sin(5.1*age));
+  for(const sign of [-1,1]){
+    // Both straight rims share the gate apexes. The soft inner facets
+    // transmit the terrain and fighter, while the cyan edges catch light.
+    const r=(u:number,v:number)=>line(u,v*sign);
+    for(let i=0;i<8;i++){
+      const a=i/8,c=(i+1)/8;
+      band(m,r(a,.20),r(c,.20),r(c,.70),r(a,.70),0x4457d7,0x3666ef,power*.045,power*.045,power*.145,power*.145);
+      band(m,r(a,.70),r(c,.70),r(c,1),r(a,1),0x3666ef,0x8bcfff,power*.145,power*.145,power*.25,power*.25);
+    }
+    ray(m,r(0,1),r(1,1),.047,.047,power*.98,power*.98,0x478eff,0xf5ffff,4.2);
+  }
+}
+// A thin pressure edge sweeps beyond the apertures, as in the low blue
+// cross-field line of the reference. It is emitted at the locked cast
+// location, with two independently travelling tips and a rapidly fading
+// spine; neither the camera nor the moving hero can drag the line.
+export function gateOuterBeat(age:number){
+  const b=gateBeat(age),u=smooth((age-.075)/.21);
+  const tail=smooth((age-.70)/.31);
+  const power=b.fade*b.open*(1-tail)*(.36+.64*Math.max(b.first,b.second,peak(age,.504,.072)));
+  return {power,extent:b.spread+3.1*u,travel:u,tail};
+}
+export function gateOuterEdge(m:Mesh,e:WindEvent,age:number){
+  if(e.combo!==3||age<0||age>=1.02)return;
+  const b=gateOuterBeat(age);
+  if(b.power<.008)return;
+  const {foot:P}=placement(e);
+  const grounded=Math.abs(e.y-height(e.x,e.z))<.8;
+  // Conform the low line to sloping ground. In midair it stays on the
+  // original elevated attack plane and never paints a fictitious floor.
+  const extent=grounded?b.extent:b.extent*.84;
+  for(const s of [-1,1]){
+    const point=(u:number,h=0):Point=>{
+      const p=P(s*extent*u,grounded?.36:.52,.24);
+      if(grounded)p[1]=Math.max(p[1],height(p[0],p[2])+.23);
+      p[1]+=h;return p;
+    };
+    const alpha=(u:number)=>b.power*(.34+.66*smooth(u/.15))*(1-smooth((u-.83)/.17));
+    const pulse=(u:number)=>Math.exp(-(((u-.80*b.travel-.08)/.19)**2));
+    for(let i=0;i<16;i++){
+      const u=i/16,v=(i+1)/16,a=alpha(u),c=alpha(v),w=.018+.012*pulse(u),q=.018+.012*pulse(v);
+      ray(m,point(u),point(v),w,q,a,c,0x457cf2,0xd1f8ff,3.8);
+      band(m,point(u),point(v),point(v,.19),point(u,.19),0x579eff,0x395bd0,a*.33,c*.33,0,0);
+    }
+  }
+}
+
 function crossing(m:Mesh,e:WindEvent,age:number){
   if(age<0||age>=1.15)return;
   apertureExit(m,e,age);
@@ -188,6 +380,8 @@ function crossing(m:Mesh,e:WindEvent,age:number){
       flare(m,gate(0,0,-.11),R,2.38+.82*bright,light,0x458aff,0xfeffff,1.42);
     }
   }
+  gateCorridor(m,e,age);
+  gateOuterEdge(m,e,age);
   const bridge=gateLinkBeat(age),link=bridge.power;
   if(link>.009){
     // A wide translucent sheet and a single luminous travelling spine
@@ -237,6 +431,7 @@ function crossing(m:Mesh,e:WindEvent,age:number){
       }
     }
   }
+  gateFocus(m,e,age,h);
   const impact=Math.max(first,close,.72*contact);
   flare(m,center,R,1.06+2.98*impact,fade*(.22+.78*impact),0x297fff,0xffffff,1.92);
   if(impact>.01){
@@ -284,6 +479,16 @@ export function prismReboundBeat(age:number){
   return {height:.13+4.92*u,power,extent:.86+.12*u,tail:.18+.76*u};
 }
 
+// Two narrower wavefronts follow the original rising pane a fraction
+// later. Each is a genuinely separate world-space pressure surface, with
+// a fading inner bevel. They step upward instead of cloning the full cage.
+export function prismEchoBeat(age:number,layer:number){
+  const b=prismReboundBeat(age-.085*layer);
+  const end=1-smooth((age-.79)/.18);
+  return {height:b.height,power:b.power*end*(layer===1?.79:.60),
+    extent:b.extent*(layer===1?.82:.61)};
+}
+
 // Two wind sheets unwind around the descending prism on contact. The
 // luminous seams are carried by a soft curved face, not a rigid hoop.
 // Their radial extent and height run on the original release clock.
@@ -292,6 +497,66 @@ export function prismWakeBeat(age:number){
   const power=smooth((age-.36)/.12)*(1-smooth((age-.50)/.35));
   return {power,extent:.49+.34*u,width:.43+.47*u,turn:age*7};
 }
+// At contact, the square's fine inner rim briefly lights and a pair of
+// narrow pressure traces race outward across the terrain. Unlike the
+// raised slab these traces follow the floor, remain anchored to the cast,
+// and fade tail-first without another hit or a second bright flash.
+export function prismFloorSignal(age:number){
+  const u=smooth((age-.33)/.32);
+  const power=smooth((age-.31)/.08)*(1-smooth((age-.47)/.35));
+  return {power,reach:1.04+1.68*u,inner:.91,head:u};
+}
+export function prismFloorTraces(m:Mesh,e:WindEvent,radius:number,age:number){
+  const {foot:P}=placement(e),signal=prismFloorSignal(age);
+  if(signal.power<.003)return;
+  const grounded=Math.abs(e.y-height(e.x,e.z))<.8;
+  const point=(x:number,z:number):Point=>{const p=P(x,0,z);p[1]+=.14;return p;};
+  // Delicate inlaid border, separated from the original leading rim.
+  for(let side=0;side<4;side++){
+    const a=side*TAU/4,b=a+TAU/4,r=radius*signal.inner;
+    const at=(u:number)=>point(r*(Math.sin(a)*(1-u)+Math.sin(b)*u),r*(Math.cos(a)*(1-u)+Math.cos(b)*u));
+    for(let i=0;i<8;i++)ray(m,at(i/8),at((i+1)/8),.022,.022,signal.power*.77,signal.power*.77,0x68c8ff,0xe6ffff,3.8);
+  }
+  // An elevated platform receives only its own border, never a floating
+  // trace extending far beyond its support. World terrain gets the wake.
+  if(!grounded)return;
+  for(const sign of [-1,1]){
+    const len=radius*signal.reach;
+    const at=(u:number)=>point(sign*(radius*.87+(len-radius*.87)*u),0);
+    const power=(u:number)=>signal.power*(1-smooth((u-.56)/.44))*(.62+.38*smooth(u/.17));
+    for(let i=0;i<18;i++){
+      const a=i/18,b=(i+1)/18;
+      const w=(u:number)=>.023*(1-.76*u);
+      ray(m,at(a),at(b),w(a),w(b),power(a),power(b),0x2a97ff,0xc3eeff,3.8);
+    }
+  }
+}
+// Fill the existing contact glyph with small terrain-following triangles.
+// A single triangle from the centre to each corner can sink half of the
+// lit surface into a convex hill. Floating supports keep the old flat fan.
+export function prismGroundPatch(m:Mesh,e:WindEvent,radius:number,light:number,sector?:number){
+  if(light<=0)return;
+  const {foot:P}=placement(e);
+  const grounded=Math.abs(e.y-height(e.x,e.z))<.8;
+  const n=grounded?8:1;
+  for(let j=sector??0;j<(sector===undefined?4:sector+1);j++){
+    const a=j*TAU/4,b=a+TAU/4;
+    const emit=(i:number,k:number)=>{
+      const u=i/n,v=k/n,w=1-u-v;
+      const x=radius*(Math.sin(a)*u+Math.sin(b)*v),z=radius*(Math.cos(a)*u+Math.cos(b)*v);
+      let p:Point;
+      if(grounded){p=P(x,0,z);p[1]+=.12;}
+      else p=P(x,.105+.015*w,z);
+      const edge=u+v>0?mix(0x29baff,0x8defff,v/(u+v)):0xd9f8ff;
+      m.vertex(p,mix(0xd9f8ff,edge,u+v),light*(.54*w+.46*u+.35*v));
+    };
+    for(let i=0;i<n;i++)for(let k=0;k<n-i;k++){
+      emit(i,k);emit(i+1,k);emit(i,k+1);
+      if(i+k<n-1){emit(i+1,k);emit(i+1,k+1);emit(i,k+1);}
+    }
+  }
+}
+
 // The lower leading edge drops onto the ground seal. A new plane of light
 // then runs back up the four corners. Each edge has its own travel time.
 function verdict(m:Mesh,e:WindEvent,age:number){
@@ -303,7 +568,8 @@ function verdict(m:Mesh,e:WindEvent,age:number){
   const focus=peak(age,.371,.073),breakup=smooth((age-.565)/.31);
   const radius=3.12+.40*build+.89*breakup;
   const ring=(angle:number,h:number,k=1)=>P(Math.sin(angle)*radius*k,h+.105,Math.cos(angle)*radius*k);
-  const O=P(0,.12,0);
+  const seal=fade*(focus+.74*release);
+  const groundLight=seal*(1-.56*smooth((age-.40)/.19));
   for(let j=0;j<4;j++){
     const a=j*TAU/4,b=a+TAU/4;
     const A=ring(a,0),B=ring(b,0);
@@ -353,10 +619,8 @@ function verdict(m:Mesh,e:WindEvent,age:number){
       if(fall>.1)ray(m,A,a0,.025,.013,.59*edgePower,.8*edgePower,0x976fff);
       if(j===0||j===3)band(m,A,B,b0,a0,0x3661ef,0x34c7ff,0,0,edgePower*.18,edgePower*.18);
     }
-    const seal=fade*(focus+.74*release);
     if(seal>.002){
-      const groundLight=seal*(1-.56*smooth((age-.40)/.19));
-      m.vertex(O,0xd9f8ff,groundLight*.54);m.vertex(A,0x29baff,groundLight*.46);m.vertex(B,0x8defff,groundLight*.35);
+      prismGroundPatch(m,e,radius,groundLight,j);
       // Retain the contact ribbon and let the next pane pick up its energy.
       const contactRim=seal*(1-smooth((age-.43)/.105));
       const h=rise*(.08+rebound*1.35);
@@ -378,6 +642,17 @@ function verdict(m:Mesh,e:WindEvent,age:number){
       band(m,innerA,innerB,V,U,0x3b56c7,0xa6efff,0,0,p*.55,p*.55);
       const tail=Math.max(0,ascend.height-ascend.tail);
       band(m,ring(a,tail,ascend.extent),ring(b,tail,ascend.extent),V,U,0x3e30aa,0x64caff,0,0,p*.25,p*.25);
+    }
+    for(const layer of [1,2]){
+      const echo=prismEchoBeat(age,layer),power=fade*echo.power;
+      if(power<.004)continue;
+      const U=ring(a,echo.height,echo.extent),V=ring(b,echo.height,echo.extent);
+      const innerA=ring(a,echo.height,echo.extent*.84),innerB=ring(b,echo.height,echo.extent*.84);
+      // A low-alpha cyan glass lip, with its directional glint travelling
+      // along the existing square rather than covering the whole screen.
+      const glint=.72+.28*Math.sin(age*12+j*Math.PI/2+layer*.6)**2;
+      band(m,innerA,innerB,V,U,0x385bdd,0xa6f7ff,0,0,power*.57,power*.57);
+      ray(m,U,V,.043,.043,power*glint,power,0x318cff,0xeaffff,4.1);
     }
   }
   if(release>.02){
@@ -402,6 +677,7 @@ function verdict(m:Mesh,e:WindEvent,age:number){
       }
     }
   }
+  prismFloorTraces(m,e,radius,age);
   const impact=fade*Math.max(focus,release*.72);
   ray(m,point(0,fall+.22),point(0,fall+10.2),.15+.09*focus,.03,fade,0,0x1c5aff,0xeaffff,4.4);
   flare(m,P(0,.34),R,3.25,impact*.86,0x24ccff,0xeaffff,1.57);

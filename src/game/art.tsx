@@ -1,6 +1,12 @@
 import Svg, { Circle, Path, G, Ellipse } from 'react-native-svg';
-import { crystalPositions, platforms, houses, trees, pathX } from './island';
+import { crystalPositions, platforms, houses, trees, pathX, windStation, satelliteLift, puzzleMechanisms, traversalTrial, trialCheckpoints, hubTravelGate, isletTravelGate, travelIslet, travelCrystal, travelTrees } from './island';
 import type { EnemyMarker } from './minimap';
+import { satelliteCoastPath, travelCoastPath, crystalPublic } from './exploration-map';
+import { KEEPER, type KeeperQuest } from './quest';
+import { MECHANIC, type MechanicQuest } from './mechanic';
+import { LEIA, type ObservationQuest } from './observation';
+import { travelCrystalBit, type TravelZone } from './travel';
+import { MAIN_CRYSTALS, MAIN_SHRINE, mainReady } from './objective';
 
 const route = Array.from(
   { length: 97 },
@@ -12,24 +18,46 @@ export function MapArt({
   yaw,
   collected,
   enemyMarkers,
+  keeperQuest='offered',mainComplete=false,stationActive=false,mechanicQuest='offered',puzzleMask=0,trialActive=false,trialNext=-1,trialCompleted=false,observationQuest='offered',travelZone='mainland',
 }: {
   x: number;
   z: number;
   yaw: number;
   collected: number;
   enemyMarkers:readonly EnemyMarker[];
+  keeperQuest?:KeeperQuest;mainComplete?:boolean;stationActive?:boolean;mechanicQuest?:MechanicQuest;puzzleMask?:number;trialActive?:boolean;trialNext?:number;trialCompleted?:boolean;observationQuest?:ObservationQuest;travelZone?:TravelZone;
 }) {
+  // The new shore is small and near the edge of the full map. Use the
+  // same genuine coastline locally so the player/exit never run out of
+  // the circular minimap; opening the map still shows the entire world.
+  if(travelZone==='islet'){
+    const X=(a:number)=>52+(a-travelIslet.x)*5.5,Z=(b:number)=>52+(b-travelIslet.z)*5.5;
+    return <Svg width="100%" height="100%" viewBox="0 0 104 104">
+      <Circle cx="52" cy="52" r="51" fill="#438fb7" stroke="#fff4cc" strokeWidth="2"/>
+      <Circle cx="52" cy="52" r="48.5" fill="#6ecfd2"/>
+      <Path d={travelCoastPath} transform="translate(52 52) scale(5.5) translate(-56 -117)" fill="#aad471" stroke="#ffe0a6" strokeWidth=".52"/>
+      <Path d={`M${X(isletTravelGate.x)} ${Z(isletTravelGate.z)}L${X(travelCrystal.x)} ${Z(travelCrystal.z)}`} fill="none" stroke="#fff3bc" strokeWidth="2.1" strokeLinecap="round"/>
+      {travelTrees.map((p,i)=><Circle key={'travel-tree-'+i} cx={X(p.x)} cy={Z(p.z)} r="3" fill="#499d67"/>)}
+      <G transform={`translate(${X(isletTravelGate.x)} ${Z(isletTravelGate.z)})`}><Circle r="4.3" fill="#d8fbef" stroke="#fff6d8" strokeWidth="1.1"/><Path d="M-1.8 2V-.25A1.8 1.8 0 0 1 1.8 -.25V2" fill="none" stroke="#246372" strokeWidth="1"/></G>
+      {mainComplete&&!(collected&travelCrystalBit)?<Path d={`M${X(travelCrystal.x)} ${Z(travelCrystal.z)-3.4}l2.8 3.4-2.8 3.4-2.8-3.4Z`} fill="#13caff" stroke="#fff" strokeWidth="1.1"/>:null}
+      <G id="minimap-travel-player" transform={`translate(${X(x)} ${Z(z)}) rotate(${yaw*180/Math.PI})`}><Path d="M0 -7L5 4 0 2 -5 4Z" fill="#223759" stroke="white" strokeWidth="1.7" strokeLinejoin="round"/></G>
+    </Svg>;
+  }
   return (
     <Svg width="100%" height="100%" viewBox="0 0 104 104">
       <Circle cx="52" cy="52" r="51" fill="#438fb7" stroke="#fff4cc" strokeWidth="2" />
       <Circle cx="52" cy="52" r="48.5" fill="#6ecfd2" />
-      <G scale={0.88} origin="52,52">
+      <G scale={0.72} origin="52,52">
+      <G transform="translate(-7.5 0)">
         <Path
           d="M48 2Q65 -1 74 9Q93 16 93 29Q108 47 99 61L98 72 83 88Q67 105 53 101L28 96Q14 91 8 73Q-1 67 5 45L9 25 24 11Z"
           fill="#aad471"
           stroke="#ffe0a6"
           strokeWidth="4"
         />
+        <Path d={satelliteCoastPath} transform="translate(-4 -4)" fill="#aad471" stroke="#ffe0a6" strokeWidth="2"/>
+        <Path d={travelCoastPath} transform="translate(-4 -4)" fill="#aad471" stroke="#ffe0a6" strokeWidth="1.5"/>
+        <Circle cx={satelliteLift.x+52} cy={satelliteLift.z+52} r="1.7" fill="#baf3dd" stroke="#fff4cc" strokeWidth=".65"/>
         <Path d="M18 45Q14 28 35 23L40 42 32 67 18 63ZM64 20L78 21 87 36 76 48 59 40Z" fill="#7ebf72" />
         <Path d={route} fill="none" stroke="#fff3bc" strokeWidth="2.7" />
         {trees.map(([a, b], i) => (
@@ -40,20 +68,51 @@ export function MapArt({
         ))}
         {platforms.map((p,i)=><Circle key={i} cx={p.x+52} cy={p.z+52} r="2.8" fill="#c4fcdf" stroke="#396b85" strokeWidth="1"/>)}
         {crystalPositions.map(({x:a,z:b}, i) =>
-          collected & (1 << i) ? null : (
+          collected & (1 << i) || !crystalPublic(i,puzzleMask,mainComplete) ? null : (
             <Path
               key={i}
               d={`M${a + 52} ${b + 49}l2.4 3-2.4 3-2.4-3Z`}
-              fill="#13caff"
-              stroke="#fff"
+              fill={keeperQuest==='seeking'&&i===KEEPER.crystal?'#ffcf6a':MAIN_CRYSTALS.some(id=>id===i)?'#418bff':'#13caff'}
+              stroke={MAIN_CRYSTALS.some(id=>id===i)?'#0b476c':'#fff'}
               strokeWidth="1.25"
             />
           ),
         )}
+        <G transform={`translate(${52+KEEPER.x} ${52+KEEPER.z})`}>
+          <Circle r="3" fill={keeperQuest==='complete'?'#75ad88':'#c9982c'} stroke="#fff9e0" strokeWidth="1"/>
+          <Path d="M0 -1.7L0 .2M0 1.5L0 1.7" stroke="#fff" strokeWidth="1.2" strokeLinecap="round"/>
+        </G>
+        <G transform={`translate(${52+MAIN_SHRINE.x} ${52+MAIN_SHRINE.z})`}>
+          <Path d="M0 -4L4 0 0 4 -4 0Z" fill={mainComplete?'#76c489':mainReady(collected)?'#e0f9ff':'#326090'} stroke="#e9ffff" strokeWidth="1.4"/>
+        </G>
+        <G transform={`translate(${52+windStation.x} ${52+windStation.z})`}>
+          <Circle r="3.4" fill={stationActive?'#76c489':'#b99b63'} stroke="#e9ffff" strokeWidth="1"/>
+          <Path d="M-1.6 -1.6L1.6 1.6M-1.6 1.6L1.6 -1.6" stroke="#fff" strokeWidth="1.3" strokeLinecap="round"/>
+        </G>
+        <G transform={`translate(${52+MECHANIC.x} ${52+MECHANIC.z})`}>
+          <Circle r="3" fill={mechanicQuest==='complete'?'#75ad88':'#c9982c'} stroke="#fff9e0" strokeWidth="1"/>
+          <Path d="M0 -1.7L0 .2M0 1.5L0 1.7" stroke="#fff" strokeWidth="1.2" strokeLinecap="round"/>
+        </G>
+        <G transform={`translate(${52+LEIA.x} ${52+LEIA.z})`}>
+          <Circle r="2.5" fill={observationQuest==='complete'?'#75ad88':observationQuest==='return'?'#fff5c8':'#c9982c'} stroke="#fff9e0" strokeWidth=".7"/>
+          <Path d="M-1.15 1.05L0 -1.30 1.15 1.05" stroke="#fff" fill="none" strokeWidth=".75" strokeLinecap="round"/>
+        </G>
+        {puzzleMechanisms.map((p,i)=><G key={'puzzle-'+i} transform={`translate(${52+p.x} ${52+p.z})`}>
+          <Circle r="1.85" fill={puzzleMask&(1<<i)?'#76c489':'#709fa3'} stroke="#fff6d8" strokeWidth=".65"/>
+          <Path d="M0 -1.1L.44 -.35 1.1 0 .44 .35 0 1.1 -.44 .35 -1.1 0 -.44 -.35Z" fill="#f1e7bf"/>
+        </G>)}
+        <G transform={`translate(${52+traversalTrial.x} ${52+traversalTrial.z})`}>
+          <Circle r="1.9" fill={trialCompleted?'#76c489':'#d2b87d'} stroke="#fff6d8" strokeWidth=".65"/>
+          <Path d="M-.65 1.1V-1.05M-.65 -1.05L.95 -.65 -.65 -.15" fill="none" stroke="#315e65" strokeWidth=".55" strokeLinecap="round"/>
+        </G>
+        {trialActive&&trialCheckpoints[trialNext]?<Circle cx={52+trialCheckpoints[trialNext].x} cy={52+trialCheckpoints[trialNext].z} r="2.25" fill="#ffe5a0" stroke="#437f80" strokeWidth=".7"/>:null}
+        {[hubTravelGate,...(mainComplete?[isletTravelGate]:[])].map((p,i)=><G key={'travel-'+i} transform={`translate(${52+p.x} ${52+p.z})`}>
+          <Circle r="2.05" fill={mainComplete?'#d8fbef':'#8fa6a1'} stroke="#fff6d8" strokeWidth=".65"/>
+          <Path d="M-1 1V-.18A1 1 0 0 1 1 -.18V1" fill="none" stroke="#246372" strokeWidth=".55" strokeLinecap="round"/>
+        </G>)}
         {enemyMarkers.map(e=>(
           <G key={'spirit-'+e.id} transform={`translate(${52+e.x} ${52+e.z})`}>
-            <Circle r="3.3" fill="#61327b" stroke="#f8e9ff" strokeWidth="1.25"/>
-            <Circle r="1.75" fill="#bd72ff"/>
+            {e.kind==='sentry'?<G><Circle r="3.3" fill="#438d78" stroke="#ffe8bb" strokeWidth="1.1"/><Path d="M0 -2L1.8 0 0 2 -1.8 0Z" fill="#c4f4cf" stroke="#325f66" strokeWidth=".55"/></G>:<G><Circle r="3.3" fill="#61327b" stroke="#f8e9ff" strokeWidth="1.25"/><Circle r="1.75" fill="#bd72ff"/></G>}
           </G>
         ))}
         <G transform={`translate(${52 + x} ${52 + z}) rotate(${(yaw * 180) / Math.PI})`}>
@@ -65,6 +124,7 @@ export function MapArt({
             strokeLinejoin="round"
           />
         </G>
+      </G>
       </G>
       <Path d="M52 0L56 8 52 6 48 8Z" fill="#fff5c9" />
     </Svg>
@@ -120,7 +180,7 @@ export function Gem() {
     </Svg>
   );
 }
-export function ButtonIcon({ kind }: { kind: 'pause' | 'jump' | 'sprint' | 'wind' | 'attack' | 'ultimate' | 'sigil' }) {
+export function ButtonIcon({ kind }: { kind: 'pause' | 'jump' | 'glide' | 'slide' | 'roll' | 'sprint' | 'wind' | 'attack' | 'ultimate' | 'sigil' }) {
   return (
     <Svg width="66%" height="66%" viewBox="0 0 40 40">
       {kind === 'pause' ? (
@@ -129,6 +189,14 @@ export function ButtonIcon({ kind }: { kind: 'pause' | 'jump' | 'sprint' | 'wind
         <G stroke="#fffcef" strokeWidth="2" fill="none"><Path d="M20 2L25 20 20 36 15 20Z" fill="#e1fff5"/><Path d="M4 23Q12 10 36 20M5 30Q22 38 36 24M7 16L10 9M30 7L34 11" strokeLinecap="round"/></G>
       ) : kind==='sigil' ? (
         <G stroke="#fffcef" strokeWidth="2" fill="none" strokeLinejoin="round"><Path d="M20 2L36 20 20 38 4 20Z M20 9L29 20 20 31 11 20Z"/><Path d="M20 7V33M7 20H33" strokeWidth="1.7"/><Path d="M20 15L23 20 20 25 17 20Z" fill="#e1fff5"/></G>
+      ) : kind==='glide' ? (
+        <G stroke="#fffcef" strokeWidth="2" strokeLinejoin="round"><Path d="M3 16Q20 2 37 16Q29 19 20 17Q11 19 3 16Z" fill="#d5fff2"/><Path d="M5 17L16 31M35 17L24 31M20 17V31M16 31H24" fill="none" strokeLinecap="round"/></G>
+      ) : kind==='roll' ? (
+        <G stroke="#fffcef" strokeWidth="2.7" strokeLinecap="round" strokeLinejoin="round" fill="none"><Circle cx="22" cy="12" r="3" fill="#fffcef"/><Path d="M22 17Q12 17 12 26Q19 33 28 24L21 23 17 27M5 24Q4 10 18 5M18 5L12 3M18 5L15 10M5 35H34"/></G>
+      ) : kind==='slide' ? (
+        <G stroke="#fffcef" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" fill="none">
+          <Circle cx="24" cy="10" r="3" fill="#fffcef"/><Path d="M22 15L17 23 25 27 34 31M17 23L13 29 5 31M22 15L29 21 34 21M4 35H34M4 18H11"/>
+        </G>
       ) : kind==='wind' ? (
         <Path d="M3 13H28Q39 13 34 5Q30 1 25 6M2 21H34Q41 21 36 29Q32 33 28 28M5 29H20" stroke="#fff" strokeWidth="3.6" strokeLinecap="round" fill="none"/>
       ) : kind==='attack' ? (

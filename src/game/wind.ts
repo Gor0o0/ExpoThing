@@ -1,10 +1,12 @@
 import { Mesh, Point, TAU, mix } from './mesh';
-import { platforms } from './island';
+import { platforms, skyIslet } from './island';
+import { floatingIsletMesh } from './scenery';
 
 // Architecture uses the same dimensions as collision surfaces.
 export function windPlatforms(){
   const m=new Mesh();
   for(const [i,p] of platforms.entries()){
+    if(p===skyIslet)continue;
     const {x,y,z,r}=p;
     m.tube([x,y-1.6,z],[x,y-.19,z],r*.40,r,0x74909b,12,0x435877);
     m.tube([x,y-.23,z],[x,y,z],r,r*.98,0xf7dfad,20,0x9b7c72);
@@ -17,6 +19,11 @@ export function windPlatforms(){
     // A small pennant facing the route.
     m.tube([x+r*.7,y,z],[x+r*.7,y+1.24,z],.047,.037,0x9f7755,6);
     m.tri([x+r*.7,y+1.23,z],[x+r*.7+.65,y+1.04,z+.1],[x+r*.7,y+.82,z],0x41bdbd,0xc0fff0,0x5589b4,.09);
+  }
+  const island=floatingIsletMesh().finish();
+  for(let i=0;i<island.length;i+=7){
+    const color=(Math.round(island[i+3]*255)<<16)|(Math.round(island[i+4]*255)<<8)|Math.round(island[i+5]*255);
+    m.vertex([island[i],island[i+1],island[i+2]],color,island[i+6]);
   }
   return m;
 }

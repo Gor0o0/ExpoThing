@@ -2,8 +2,8 @@
 chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
-title ExpoThing v120 - Android QR
-echo ExpoThing v120 - local Android test
+title ExpoThing 0.0.174 - Android QR
+echo ExpoThing 0.0.174 - local Android test
 echo Keep the notebook and phone on the same Wi-Fi.
 if exist ".tools\node-v24.24.0-win-x64\node.exe" goto useportable
 where node.exe >nul 2>nul

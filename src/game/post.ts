@@ -307,9 +307,12 @@ void main(){
    grey=mix(grey,.012+.97*printValue,contrast);
    c=mix(c,vec3(grey),1.-smoothstep(4.265,4.37,sequence));
  }
- if(sequence>=1.30&&sequence<1.71){
-   float pause=smoothstep(1.34,1.48,sequence)*(1.-smoothstep(1.49,1.64,sequence));
-   c*=1.-.91*pause;
+ if(sequence>=1.34&&sequence<1.525){
+   // Retain a brief exposure breath in the last close-up. The wide shot
+   // begins at 1.48: reveal its gathering filaments immediately instead
+   // of darkening both shots through the first frames of the pull-back.
+   float pause=smoothstep(1.34,1.46,sequence)*(1.-smoothstep(1.46,1.525,sequence));
+   c*=1.-.52*pause;
  }
  c+=vec3(.03,.095,.15)*cinema*flash;
  gl_FragColor=vec4(clamp(c,0.,1.),1.);

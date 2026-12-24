@@ -1,5 +1,5 @@
 import { clamp, type Point } from './mesh';
-import { height, houses, mills, platforms, trees } from './island';
+import { height, houses, mills, platforms, trees, platformBodyDepth, platformBodyRadius } from './island';
 import { mixPose, smooth, ULT_DURATION, ULT_IMPACT } from './animation';
 import { riftBeat, WORLD_RETURN } from './rift';
 import { SKY_PULL } from './storm';
@@ -22,7 +22,7 @@ export function chooseSide(p:Origin){
       for(const [x,z,r] of trees)wall(x,z,3.8*r,1.1);
       for(const [x,z] of houses)wall(x,z,2.7,1.5);
       for(const [x,z,r] of mills)wall(x,z,3*r,1.5);
-      for(const q of platforms)if(y<q.y+.36&&y>q.y-1.6)wall(q.x,q.z,q.r,3);
+      for(const q of platforms)if(y<q.y+.36&&y>q.y-platformBodyDepth(q)-.35)wall(q.x,q.z,platformBodyRadius(q,y),3);
       cost+=Math.max(0,height(x,z)+.6-y)*3;
     }
     return cost;
@@ -42,8 +42,12 @@ export function stormShot(p:Origin,age:number,side:number,lift:number):Shot{
   ];
   if(age<.455){
     const u=smooth((age-.10)/.355);
+    // A close insert of the gathering seal, then the existing hard cut
+    // reveals the raised sword. Preserve the frontal hand separation
+    // while tightening the lens and deliberately leaving the sword partly
+    // outside the upper-right frame during the very first gesture.
     return {eye:local(.42-.46*u,1.21-.11*u,1.72+.24*u),
-      target:local(-.38+.10*u,1.20+.13*u,.34),fov:1.04-.08*u,roll:.13-.09*u};
+      target:local(-.60+.13*u,1.22+.13*u,.34),fov:.82-.075*u,roll:.13-.09*u};
   }
   if(age<1.135){
     const u=smooth((age-.455)/.68);
@@ -65,7 +69,18 @@ export function stormShot(p:Origin,age:number,side:number,lift:number):Shot{
 // Recovery begins while the rift is already dissolving, before the HUD
 // returns. The HUD is mounted a little early at zero opacity.
 export const ULT_HUD_MOUNT=5.56;
-export const ULT_RETURN_BEGIN=4.98;
+export const ULT_RETURN_BEGIN=4.90;
+export const ULT_RETURN_SETTLED=5.96;
+// Let the focus and lens settle just ahead of the orbit, then leave a
+// short fully ordinary camera beat before input/HUD finish returning.
+// The opening closeups and deliberately sharp drawn-world cut are untouched.
+export function ultimateRecoveryBeat(age:number){
+  return {
+    orbit:smooth((age-ULT_RETURN_BEGIN)/(ULT_RETURN_SETTLED-ULT_RETURN_BEGIN)),
+    focus:smooth((age-ULT_RETURN_BEGIN)/(5.91-ULT_RETURN_BEGIN)),
+    lens:smooth((age-ULT_RETURN_BEGIN)/(5.93-ULT_RETURN_BEGIN))
+  };
+}
 export const ultimateHudOpacity=(left:number)=>left>0?
   smooth((ULT_DURATION-left-5.62)/.42):1;
 
@@ -74,8 +89,8 @@ export function ruptureShot(p:Origin,age:number,side:number,idle:Shot):Shot{
   const {strike,recoil}=riftBeat(time);
   const reveal=smooth((age-WORLD_RETURN)/.32);
   const pull=smooth((time-.12)/.77);
-  const rest=smooth((age-ULT_RETURN_BEGIN)/(ULT_DURATION-ULT_RETURN_BEGIN));
-  const following=1-rest;
+  const recovery=ultimateRecoveryBeat(age),rest=recovery.orbit;
+  const following=1-recovery.lens;
   const d=5.28+.28*reveal-.63*strike+.36*recoil+1.09*pull;
   // The lens is *beside* the cut. One end remains at the actor and the
   // distant seal stays in the opposite third. Return around, not through,
@@ -89,11 +104,11 @@ export function ruptureShot(p:Origin,age:number,side:number,idle:Shot):Shot{
   const eye:Point=[x,Math.max(mixPose(y,idle.eye[1],rest),height(x,z)+.53),z];
   const depth=2.63+.46*pull;
   const target:Point=[
-    mixPose(p.x+Math.sin(p.angle)*depth,idle.target[0],rest),
-    mixPose(p.y+1.46+.15*pull+.04*strike,idle.target[1],rest),
-    mixPose(p.z+Math.cos(p.angle)*depth,idle.target[2],rest)
+    mixPose(p.x+Math.sin(p.angle)*depth,idle.target[0],recovery.focus),
+    mixPose(p.y+1.46+.15*pull+.04*strike,idle.target[1],recovery.focus),
+    mixPose(p.z+Math.cos(p.angle)*depth,idle.target[2],recovery.focus)
   ];
   const kick=Math.sin(clamp(time/.34)*Math.PI*2)*recoil;
-  return {eye,target,roll:mixPose(side*(.038-.017*reveal+.035*kick),idle.roll,rest),
+  return {eye,target,roll:mixPose(side*(.038-.017*reveal+.035*kick),idle.roll,recovery.lens),
     fov:idle.fov+following*(-.055+.056*strike+.105*pull)};
 }

@@ -57,6 +57,17 @@ export const attackChainAt=(combo:number)=>combo===4?.79:combo===3?1.005:combo==
 export const attackReturnScale=(age:number)=>.28+.72*smooth((age+.06)/.20);
 
 export const attackImpactPhase=(combo:number)=>combo===4?.59:combo===3?.48:.45;
+// The preparatory wrist sweep is not a second damaging slash. Retain a
+// faint tip trace while winding up, then concentrate the wake on the
+// actual blade acceleration and dissolve it during the return to guard.
+export function lightTrailWeight(combo:number,elapsed:number){
+  if(combo!==1&&combo!==2)return 1;
+  const u=clamp(elapsed/attackDuration(combo));
+  const windup=smooth((u-.20)/.19);
+  const settle=1-smooth((u-(combo===2?.73:.64))/.22);
+  return .10+.90*windup*settle;
+}
+
 // Authored on the same normalized clock as gameplay. Positive travel is to
 // camera right, positive depth is along the target bearing. Angular channels
 // are radians around the hip, chest and actual sword grip, respectively.
@@ -187,10 +198,23 @@ const freeKeys:readonly FreeArmKey[][]=[
     [.78,-.44,-.28,-.85,-.37],[1,-.34,-.16,-.25,-.34]],
   [freeGuard,[.20,-.77,-.32,-1.03,-.57],[.34,-1.28,.34,-.05,-1.11],
     [.46,-.91,.56,-.22,-.82],[.62,-.42,-.68,-1.35,-.28],
-    [.75,-.72,-.39,-.89,-.43],[1,-.34,-.16,-.25,-.34]]
+    [.75,-.72,-.39,-.89,-.43],[1,-.34,-.16,-.25,-.34]],
+  // The crossing gate stroke has its own balancing arm motion. Fold
+  // toward the chest when reversing direction, extend through the
+  // opposite aperture, then soften into the suspended central pose.
+  [freeGuard,[.14,-.38,-.50,-1.26,-.37],[.25,-.94,.37,-.34,-1.08],
+    [.36,-1.21,.56,-.10,-1.16],[.49,-.40,-.66,-1.48,-.22],
+    [.62,-.82,-.26,-.94,-.49],[.76,-1.12,.39,-.38,-.87],
+    [.88,-.43,-.40,-1.02,-.26],[1,-.34,-.16,-.25,-.34]],
+  // The prism is a suspended release, not a second sideways lunge.
+  // The unarmed hand opens below the raised weapon, presses down with
+  // the descending plane, then drops naturally while the body hovers.
+  [freeGuard,[.18,-.94,.32,-.53,-.90],[.36,-1.63,.18,-.74,-.45],
+    [.50,-1.38,-.28,-1.13,-.25],[.64,-.39,-.54,-1.07,-.24],
+    [.78,-.19,-.19,-.76,-.22],[1,-.34,-.16,-.25,-.34]]
 ];
 export function freeArmPose(combo:number,u:number){
-  const valid=combo===1||combo===2,keys=freeKeys[combo===2?1:0];let i=0;
+  const valid=combo>=1&&combo<=4,keys=freeKeys[valid?combo-1:0];let i=0;
   while(i<keys.length-2&&u>keys[i+1][0])i++;
   const A=keys[i],B=keys[i+1],v=smooth((u-A[0])/(B[0]-A[0]));
   const key=(k:number)=>mixPose(A[k],B[k],v);
@@ -303,22 +327,39 @@ export function takeoffPose(age:number){
 // Spin about the hips, tuck into the second quarter-turn, then straighten
 // the legs and drive the sword down as the fall accelerates. Once grounded,
 // the same values feed a short asymmetric landing before control returns.
-export function divePose(active:boolean,time:number,landAge:number){
-  const u=active?smooth(time/.32):1;
-  const landing=active?0:1-smooth((landAge-.105)/.24);
-  const weight=active?smooth(time/.069):landing;
-  const tuck=active?pulse(u)**1.35:0;
-  const down=active?smooth((time-.151)/.146):landing;
-  const plant=active?0:landing*smooth(landAge/.072);
-  const twist=active?Math.sin(u*TAU):0;
-  const roll=(active?TAU*u:0)+.16*twist-.13*down;
-  const bank=active?-.61*tuck+.34*twist:.54*plant;
-  const lean=(active?.22*weight+.43*tuck+.20*down:.49*landing+.35*plant);
+function diveAirPose(time:number){
+  const u=smooth(time/.32);
+  const weight=smooth(time/.069);
+  const tuck=pulse(u)**1.35;
+  const down=smooth((time-.151)/.146);
+  const twist=Math.sin(u*TAU);
+  const roll=TAU*u+.16*twist-.13*down;
+  const bank=-.61*tuck+.34*twist;
+  const lean=.22*weight+.43*tuck+.20*down;
   const spin=smooth((time-.034)/.242);
-  const elevation=active?.55+.68*Math.sin(spin*Math.PI)-1.96*spin:-.26;
-  const bearing=active?1.54-1.11*down: .43+1.12*plant;
-  const camera=active?smooth(time/.16):1-smooth(landAge/.40);
-  return {weight,landing,tuck,down,plant,twist,roll,bank,lean,elevation,bearing,camera};
+  const elevation=.55+.68*Math.sin(spin*Math.PI)-1.96*spin;
+  const bearing=1.54-1.11*down;
+  const camera=smooth(time/.16);
+  return {weight,landing:0,tuck,down,plant:0,twist,roll,bank,lean,elevation,bearing,camera};
+}
+export function divePose(active:boolean,time:number,landAge:number){
+  if(active)return diveAirPose(time);
+  // The actual flight can end early on a short hop or raised terrain.
+  // Carry the final airborne orientation into the landing, rather than
+  // snapping to a finished full turn and a new sword angle on contact.
+  if(landAge<0||landAge>=.40)return {weight:0,landing:0,tuck:0,down:0,plant:0,twist:0,roll:0,bank:0,lean:0,elevation:-.26,bearing:.43,camera:0};
+  const contact=diveAirPose(time);
+  const weight=1-smooth((landAge-.105)/.24);
+  const settle=smooth(landAge/.115),plant=weight*smooth(landAge/.095);
+  const contactRoll=Math.atan2(Math.sin(contact.roll),Math.cos(contact.roll));
+  const down=mixPose(contact.down,1,settle)*weight;
+  return {weight,landing:weight,tuck:contact.tuck*(1-settle)*weight,down,plant,twist:0,
+    roll:mixPose(contactRoll,-.13,settle)*weight,
+    bank:mixPose(contact.bank,.54*plant,settle)*weight,
+    lean:mixPose(contact.lean,.49+.35*plant,settle)*weight,
+    elevation:mixPose(contact.elevation,-.26,settle),
+    bearing:mixPose(contact.bearing,.43+1.12*plant,settle),
+    camera:1-smooth(landAge/.40)};
 }
 
 // A landing begins at the last actual airborne leg pose. Ease through a
@@ -342,8 +383,13 @@ export function recallFinishCue(age:number,count:number,pace:number){
   const valid=age>=0&&count>0&&age<.67;
   const weight=valid?smooth((age-.05)/.145)*(1-smooth((age-.41)/.26))*
     (.78+.07*clamp(count,1,3))*(1-smooth(pace/1.8)):0;
+  // Catch the returning blades with the free hand before the delayed
+  // crest opens. A short counter-turn follows the release, then relaxes.
+  // Both accents are additive and never persist into a new action.
+  const gather=smooth((age-.054)/.11)*(1-smooth((age-.19)/.126));
   const open=smooth((age-.225)/.18);
-  return {weight,open};
+  const release=smooth((age-.252)/.14)*(1-smooth((age-.43)/.19));
+  return {weight,open,gather,release};
 }
 
 // Single right-hand sword. Wrist changes follow anticipation, slash, and
@@ -371,11 +417,32 @@ export function sealCastCue(elapsed:number){
   const recoil=smooth((t-.56)/.12)*(1-smooth((t-.73)/.32));
   const lift=.82*smooth((t-.10)/.36)*(1-smooth((t-.64)/.48));
   const tuck=smooth((t-.14)/.28)*(1-smooth((t-.64)/.40));
-  return {weight,gather,release,recoil,lift,tuck,
-    lean:(-.30*gather+.36*recoil)*weight,
-    yaw:(-.48*gather+.46*release)*weight,
-    roll:(-.16*gather+.18*recoil)*weight,
+  // During the levitated draw, a lateral casting sweep turns through the
+  // hips. Unfold into the existing downward release before the actual hit.
+  const sweep=smooth((t-.19)/.19)*(1-smooth((t-.39)/.235));
+  return {weight,gather,release,recoil,lift,tuck,sweep,
+    lean:(-.30*gather+.36*recoil+.10*sweep)*weight,
+    yaw:(-.48*gather+.46*release-.35*sweep)*weight,
+    roll:(-.16*gather+.18*recoil+1.20*sweep)*weight,
     bearing:.82-.97*release,elevation:1.13-1.42*release,twist:.24+.99*release};
+}
+
+// Counter: sweep across the target at the real .4305-second contact.
+// A short lifted draw and asymmetric landing keep its silhouette distinct
+// from the straight charged thrust. All values are presentation only.
+export function counterSwordCue(elapsed:number){
+  const t=clamp(elapsed,0,1.05);
+  const weight=smooth(t/.12)*(1-smooth((t-.72)/.33));
+  const wind=smooth(t/.16)*(1-smooth((t-.22)/.23));
+  const cross=smooth((t-.19)/.43);
+  const float=smooth((t-.13)/.24)*(1-smooth((t-.55)/.34));
+  const settle=smooth((t-.58)/.24);
+  return {weight,wind,cross,float,settle,
+    lift:.13*wind+.27*float,
+    bearing:1.55-3.04*cross,
+    elevation:.59-.51*Math.sin(Math.PI*cross)+.25*settle,
+    twist:-.48+1.40*cross,
+    roll:(-.24*wind+.19*float)*weight};
 }
 
 // Charged thrust: a readable draw-back, advancing cut, then recoil into
