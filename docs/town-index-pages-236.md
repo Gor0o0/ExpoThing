@@ -1,3 +1,0 @@
-# Exact indexed town upload
-
-Static town mesh is split at an existing ordered visibility range seam, 92,358 submitted references, allowing two portable Uint16 indexed pages rather than a single non-indexed mesh. Vertex interning preserves all seven float attributes bitwise and original triangle order. Existing ordered draw ranges are intersected with page intervals; fallback remains for future unindexable pages. In the baseline town data the static buffers drop from 5,166,000 to 2,792,456 bytes (45.94% reduction). Draw count can increase by one across the seam when both visible portions are required. No shader, collision, model geometry, culling or texture quality changes. Physical phone FPS remains unmeasured.

@@ -1,2 +1,0 @@
-# Connected region arrival title
-The existing objective card briefly displays the named region after 0.6s of stable dry-ground arrival from another connected region; it restores the objective after 2.2s. Border jitter, relocation epochs (spawn, return, travel/recovery), air passes and a 3s repetition cooldown avoid unnecessary banners. It respects the optional objective HUD, avoids combat and existing travel prompts, and does not change saves, quests, physics, or map visibility.

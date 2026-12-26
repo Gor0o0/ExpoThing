@@ -1,5 +1,0 @@
-# Recall ground-pressure crest (0.0.232)
-
-Visual direction: the silent supplied reference around 13–14 s reads as an expanding blue ground-pressure sheet rather than a round luminous wire. Keep the existing central impact, lifted pressure ribbons, sword returns, count, timing and damage; replace only the delayed outer ground arc. Each sampled section uses three terrain-conforming translucent strips with a bright forward ridge and longer fading wake. No dynamic textures or render passes.
-
-Isolated mesh comparison (three sword counts × three anchors × three bearings × 136 time samples): 3,672 paired samples, no geometry increase in any sample. Peak 12,636 → 9,666 refs; sum 9,127,728 → 6,490,638 refs, with 1,341 changed samples. Real WebGL: 48 paired frames at each quality, 38/48 exact pixels; all ten changes in the active recall crest. All game state, draw calls, enemy HP12→7 and three real summons/recalls unchanged. Each quality saves 29,700 submitted references across sampled frames. These are geometry measurements, not physical phone FPS measurements.

@@ -1,3 +1,0 @@
-# Co-op route schematic
-
-The optional map is reached from the existing own-character menu (after combat), not from an active fight. It displays the latest host-accepted position of both players, the training spirit, wind pads, rest sites, unlocked survey posts, temporary player signals, and verified western-route corridors. It is intentionally a bounded schematic; actors outside the coverage are clamped to its edge and explicitly labeled. The map is read only, does not reveal hidden solo world markers, changes no save schema and transmits no new message. It closes back into the menu; movement and gameplay shortcuts remain blocked until the player resumes. Independent real client movement and disconnection update indicators.

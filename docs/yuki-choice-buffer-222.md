@@ -1,3 +1,0 @@
-# Subsequent ritual choice buffer, 0.0.222
-In the actual 221 game, second/third taps just before the 0.30s selection gate silently dropped. Preserve one tap from the last 120 ms before the next gate, commit at the unchanged gate; repeated taps cannot overwrite or extend the queue. First Domain intro already buffered; ordinary skill cooldowns, first Prayer choice, maximum 2/3 choices, target/damage and cancellation (pause/reset/expiry/clear) preserved.
-48 real WebGL captures: on-time old/new 12 pairs bit-exact render/state/calls/refs; rapid old/new 12 pairs. Actual 8m target: early second held with no damage until gate, third similarly, final Oath strength3 and original damage, old dropped input remained at two picks. Targeted tests at 20/30/60/120fps passed.

@@ -1,5 +1,0 @@
-# LAN reconnect resilience
-
-After unexpected socket loss, the active client temporarily returns to the connection panel and retries the same accepted LAN address, room code and host-issued token. It attempts no more than four times inside a 10.5-second budget (shorter than the host's default 12-second reserved slot). Attempts are timed out; the budget is not extended. Players can request an immediate retry or explicitly cancel. Backgrounding interrupts a pending attempt and clears held controls; retry resumes only once foregrounded. Intentional leave/main menu or the remote host's explicit `host stopped` closes the retry path.
-
-A successful reconnect accepts only the same slot and token, with host welcome and state supplying hero, position, HP, cooldown/charge and peer. A failed/expired ticket never falls back to joining a new seat; a new join requires a deliberate user action. A changed address or room code cannot reuse the prior token. No room protocol, checkpoint schema, native Java module, full-world synchronization or solo storage changes. Physical Android was not tested; packaged native AAR transport and desktop host are exercised separately.

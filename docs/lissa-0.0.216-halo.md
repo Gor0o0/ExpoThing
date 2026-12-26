@@ -1,3 +1,0 @@
-# Lissa: travelling crest on the close-up storm halo
-
-Reference: user-supplied combat video 48.0–49.0 seconds (silent visual inspection). During the raised-sword close-up, the luminous rim has an uneven broad cloud shoulder rather than a constant slim tube. Existing torn halo geometry now gains a travelling pressure crest in each of its three arms, growing and rolling the soft shoulder radially, with a brighter narrow crown and tapered endpoints. Spine and lightning roots retain their former world position. Existing summoned blade paths, pose cuts, camera, attack timeline, damage, wide-shot/ink/world-return geometry, and audio remain untouched. Existing ray and band counts remain unchanged. No reference asset is part of the game.

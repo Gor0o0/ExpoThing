@@ -1,3 +1,0 @@
-# Bright rising prism echoes
-
-Silent user reference ~3.50 s: the square pressure surfaces rebound upward in several distinct, luminous layers. Broaden the two existing follow-up pressure squares (not the descending plate or ground strike), widen their silver-blue bevels as they launch, fade to their narrow outer edge. Keep existing light activation thresholds, staggered height, camera, movement, damage, timing and mesh count. The central open area remains readable. Direct paired mesh and actual WebGL checks compare existing event states at four headings, three anchors and elevated positions; actual input proof enters through four genuine ordinary attacks.

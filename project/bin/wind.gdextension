@@ -1,0 +1,8 @@
+[configuration]
+entry_symbol = "wind_init"
+compatibility_minimum = "4.8"
+reloadable = false
+[libraries]
+linux.x86_64 = "res://bin/libwind.linux.so"
+android.arm64 = "res://bin/libwind.arm64.so"
+android.x86_64 = "res://bin/libwind.x86_64.so"
