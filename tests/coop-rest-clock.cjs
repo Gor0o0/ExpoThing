@@ -1,0 +1,42 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {createCoopRoom,trainingGround,COOP_REST_SITES,coopRestGround}=require('../src/game/coopRoom.ts');
+function rig(){
+ let now=1000,k=0;const logs=[[],[]],progress=[];
+ const room=createCoopRoom({code:'724851',now:()=>now,token:()=>String(++k).repeat(48),onProgress:p=>progress.push(p)});
+ const conn=logs.map(log=>({send:raw=>log.push(JSON.parse(raw)),close(){}}));
+ const seq=[0,0],act=[0,0],poses=[{x:-.3,z:17},{x:.3,z:17}];
+ const send=(i,m)=>room.receive(conn[i],JSON.stringify(m));
+ const latest=()=>logs[1].filter(m=>m.type==='state').at(-1);
+ const p=i=>latest().players.find(v=>v.id===i);
+ const pose=(i,extra={})=>{const {x,z,y=trainingGround(x,z)}=poses[i];send(i,{type:'pose',seq:++seq[i],x,y,z,face:Math.PI,pace:0,menu:false,blocked:false,...extra});};
+ const action=(i,type,extra={})=>send(i,{type,seq:++act[i],...extra});
+ const steps=(n,active=[0,1])=>{for(let j=0;j<n;j++){now+=100;for(const i of active)pose(i);room.tick();}};
+ const site=i=>{const {x,z}=COOP_REST_SITES[i];return {x,y:coopRestGround(i,x,z),z};};
+ for(let i=0;i<2;i++){room.open(conn[i]);send(i,{type:'join',version:12,code:'724851'});}
+ const kill=()=>{poses[1]={x:0,z:25};steps(2);for(const type of ['cast','castAlt','castField']){action(1,type,{target:0,...poses[1],y:trainingGround(0,25)});steps(9);}assert.equal(latest().enemy.hp,0);};
+ return {logs,room,poses,progress,p,pose,action,steps,site,latest,kill};
+}
+const r=rig(),{poses,p,steps,action,logs,site,progress,latest}=r;
+for(let i=0;i<50&&p(0).hp===5;i++)steps(1);
+assert.equal(p(0).hp,4);assert.equal(p(1).hp,4);
+poses[0]=site(0);steps(2);action(0,'rest');assert.equal(logs[0].at(-1).reason,'rest unavailable');
+r.kill();const saved=structuredClone(progress);
+poses[1]=site(1);steps(24);
+action(0,'rest',{actor:1,site:1,hp:5});assert.equal(logs[0].at(-1).reason,'invalid rest intent');
+poses[0]={...site(0),y:site(0).y+1};steps(1);action(0,'rest');assert.equal(logs[0].at(-1).reason,'rest unavailable');
+poses[0]={x:3,z:25,y:3.4};steps(1);action(0,'rest');assert.equal(logs[0].at(-1).reason,'rest unavailable');
+poses[0]=site(0);steps(1);r.pose(0,{pace:4});steps(1,[]);r.pose(0,{pace:4});action(0,'rest');assert.equal(logs[0].at(-1).reason,'rest unavailable');
+steps(1);r.pose(0,{menu:true});steps(1,[]);r.pose(0,{menu:true});action(0,'rest');assert.equal(logs[0].at(-1).reason,'rest unavailable');
+steps(1);steps(8,[1]);action(0,'rest');assert.equal(logs[0].at(-1).reason,'rest unavailable');
+steps(1);const before=p(0),other=p(1);action(0,'rest');
+assert.deepEqual(p(0),{...before,hp:5});assert.deepEqual(p(1),other);
+assert.deepEqual(logs[0].findLast(m=>m.type==='rested'),{type:'rested',actor:0,site:0,hp:5});assert.deepEqual(logs[1].findLast(m=>m.type==='rested'),logs[0].findLast(m=>m.type==='rested'));
+const old=p(1);action(1,'rest');assert.deepEqual(p(1),{...old,hp:5});
+assert.equal(logs[0].findLast(m=>m.type==='rested').site,1);
+action(0,'rest');assert.equal(logs[0].at(-1).reason,'rest unavailable');
+assert.deepEqual(progress,saved);assert.equal(latest().enemy.hp,0);r.room.stop();
+const q=rig();q.poses[1]={x:0,z:25};
+for(let i=0;i<200&&q.p(0).hp>0;i++)q.steps(1);
+assert.equal(q.p(0).hp,0);q.kill();q.poses[0]=q.site(0);q.steps(25);q.action(0,'rest');assert.equal(q.logs[0].at(-1).reason,'rest unavailable');assert.equal(q.p(0).hp,0);q.room.stop();
+console.log('PASS actual AI damage both, foe/rest lock, forged/wrong height/outside/menu/moving/stale/full and downed denial; each actual shelter restores only own HP, shared event, exact pose/cooldown and checkpoint unchanged');

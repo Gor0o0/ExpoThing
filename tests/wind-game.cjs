@@ -962,7 +962,7 @@ console.log('PASS: fourth-strike bounded square pressure front, rejects degenera
  const start=chargedThrustCue(0),prep=chargedThrustCue(.27),hit=chargedThrustCue(.525),last=chargedThrustCue(1.05);
  assert.equal(start.weight,0);assert.equal(last.weight,0);assert.equal(last.lift,0);
  assert(prep.wind>.95&&prep.yaw<-.65&&prep.bearing>1.5);
- assert(hit.release>.99&&Math.abs(hit.bearing)<.1&&hit.lunge>.98&&hit.lean>.45);
+ assert(hit.release>.99&&Math.abs(hit.bearing)<.1&&hit.lunge>.98&&hit.lean>.22&&hit.lean<.32);
  assert(chargedThrustCue(.65).follow>.95);
  let prev=start;
  for(let i=1;i<=105;i++){
@@ -974,6 +974,13 @@ console.log('PASS: fourth-strike bounded square pressure front, rejects degenera
  }
 }
 console.log('PASS: charged thrust anticipates, aims at actual hit .525s and recovers continuously');
+{
+ const {chargedThrustCue:f}=require(process.argv[2]+'/animation.js');
+ assert(f(.23).gatherFloat>.99&&f(.27).lift>.28&&f(.27).suspension===0);
+ assert(f(.525).lift>.35&&f(.65).lift>.30&&f(.95).gatherFloat===0);
+ for(let i=0;i<105;i++){const a=f(i/100),b=f((i+1)/100);assert(a.gatherFloat>=0&&a.gatherFloat<=1&&Math.abs(a.lift-b.lift)<.035);}
+}
+console.log('PASS: charged hovering draw starts before the cut and hands off continuously into suspension');
 {
  const {chargedWakeBeat,chargedWake}=require(process.argv[2]+'/effects.js');
  const {Mesh}=require(process.argv[2]+'/mesh.js');
@@ -1299,6 +1306,14 @@ console.log('PASS: aperture second pulse is triggered only after actual front ar
  const {lightLegPose}=require(process.argv[2]+'/animation.js');
  const a=lightLegPose(1,.48),b=lightLegPose(2,.47);
  assert(a.rightKnee<a.leftKnee-.45&&b.leftKnee<b.rightKnee-.45);
+ // A long, pointed trailing leg at each release, rather than both feet tucked.
+ for(const phase of [.48,.54,.60]){
+  const first=lightLegPose(1,phase),second=lightLegPose(2,phase);
+  assert(first.rightKnee<.10&&first.rightAnkle>.15);
+  assert(second.leftKnee<.10&&second.leftAnkle>.15);
+  assert(first.leftKnee>.45&&second.rightKnee>.45);
+ }
+
  assert.equal(lightLegPose(3,.5).legBlend,0);assert.equal(lightLegPose(4,.5).legBlend,0);
  for(let c=1;c<=4;c++){
   let last=lightLegPose(c,0);
@@ -2026,7 +2041,7 @@ console.log('PASS: joined curved counter sheets, lifted transparent rim on terra
  console.log('PASS: full gate corridor joins all four rotating world-space apexes, low mesh cost and original pulse/expiry');
 }
 {
- const {trunkVisibility,trees,obstacles}=require(process.argv[2]+'/island.js');
+ const {trunkVisibility,trees,obstacles,elderGroveObstacles,forestObstacles,coastalPineObstacles,westValleyObstacles}=require(process.argv[2]+'/island.js');
  const {village}=require(process.argv[2]+'/scenery.js');
  assert(trunkVisibility([0,2,0],[0,1.3,7],[0,0,3],1)<.25);
  assert.equal(trunkVisibility([0,2,0],[0,1.3,7],[0,0,12],1),1);
@@ -2036,8 +2051,9 @@ console.log('PASS: joined curved counter sheets, lifted transparent rim on terra
   let p=0;for(let x=0;x<3;x+=.02){const v=trunkVisibility([0,2,0],[0,1.3,7],[x,0,3],scale);assert(v>=.075&&v<=1&&(x===0||v>=p-1e-8&&v-p<.09));p=v;}
  }
  const {mesh,trunks,crowns}=village();let n=0;
- assert.equal(trunks.length,trees.length);assert.equal(crowns.length,trees.length);
- for(const [i,t] of trunks.entries()){assert.equal(t.first,n);assert(t.count>0&&t.count%3===0);n+=t.count;assert.deepEqual([t.x,t.z,t.s],trees[i]);assert.deepEqual([t.x,t.z,.35*t.s],obstacles[i]);}
+ const groveTrunkObstacles=[...elderGroveObstacles,...forestObstacles,...coastalPineObstacles,...westValleyObstacles];
+ assert.equal(trunks.length,trees.length+groveTrunkObstacles.length);assert.equal(crowns.length,trunks.length);
+ for(const [i,t] of trunks.entries()){assert.equal(t.first,n);assert(t.count>0&&t.count%3===0);n+=t.count;if(i<trees.length){assert.deepEqual([t.x,t.z,t.s],trees[i]);assert.deepEqual([t.x,t.z,.35*t.s],obstacles[i]);}else{assert.deepEqual([t.x,t.z],groveTrunkObstacles[i-trees.length].slice(0,2));assert.equal(crowns[i].x,t.x);assert.equal(crowns[i].z,t.z);}}
  assert(n<mesh.finish().length/7);
  console.log('PASS: narrow foreground trunk visibility, smooth distance fade, behind/above trees solid, contiguous geometry ranges and original collision');
 }
@@ -2269,17 +2285,20 @@ console.log('PASS: ground dash accepts Seal or charged tap once, cooldown/air/co
  }
  assert(valid>1000);
  assert.deepEqual(enemyRecoil(0,20,0,19.45),[0,19.45]);
+ const {cottagePlots,cottageBlocker}=require(process.argv[2]+'/island.js'),west=cottagePlots[0],east=cottagePlots[5];
+ // Reuse the original 0.48m pre-hit enemy clearance and 2m player
+ // separation relative to the real, expanded house collider.
  for(const dt of [1/120,1/60,1/30,.05]){
-  const g=new Game(),e=g.enemies[0];g.x=-13.47;g.z=-4;g.y=height(g.x,g.z);g.supportY=g.y;g.face=-Math.PI/2;g.yaw=-Math.PI/2;
-  g.enemies=[{...e,x:-15.47,z:-4,homeX:-15.47,homeZ:-4,hp:3,stun:20,cooldown:10}];
+  const g=new Game(),e=g.enemies[0],r=cottageBlocker(west.r),ex=west.x+r+.48;g.x=ex+2;g.z=west.z;g.y=height(g.x,g.z);g.supportY=g.y;g.face=-Math.PI/2;g.yaw=-Math.PI/2;
+  g.enemies=[{...e,x:ex,z:west.z,homeX:ex,homeZ:west.z,hp:3,stun:20,cooldown:10}];
   g.attack();for(let i=0;i<120&&!g.attackHit;i++)g.update(dt);
   assert(g.attackHit);assert.equal(g.enemies[0].hp,2);assert.equal(g.charge,1);
-  assert(Math.hypot(g.enemies[0].x+18,g.enemies[0].z+4)>=2.45);
+  assert(Math.hypot(g.enemies[0].x-west.x,g.enemies[0].z-west.z)>=r+.4-1e-8);
  }
  // Actual ordinary fight beside the east village: previously the spirit
  // became stuck in the wall and could never reach the stationary hero.
- const g=new Game(),e=g.enemies[0];g.x=28.53;g.z=-19;g.y=height(g.x,g.z);g.supportY=g.y;g.face=-Math.PI/2;g.yaw=-Math.PI/2;
- g.enemies=[{...e,x:26.53,z:-19,homeX:26.53,homeZ:-19,hp:3,stun:20,cooldown:10}];
+ const g=new Game(),e=g.enemies[0],ex=east.x+cottageBlocker(east.r)+.48;g.x=ex+2;g.z=east.z;g.y=height(g.x,g.z);g.supportY=g.y;g.face=-Math.PI/2;g.yaw=-Math.PI/2;
+ g.enemies=[{...e,x:ex,z:east.z,homeX:ex,homeZ:east.z,hp:3,stun:20,cooldown:10}];
  tick(g,12);g.attack();while(!g.attackHit)tick(g,1);
  assert.equal(g.hp,5);assert.equal(g.enemies[0].hp,2);const hitX=g.enemies[0].x;
  tick(g,90);assert(g.enemies[0].x>hitX+.3,'spirit resumes chasing outside the wall');assert.equal(g.hp,4,'ordinary enemy attack still succeeds');
@@ -2290,7 +2309,8 @@ console.log('PASS: ground dash accepts Seal or charged tap once, cooldown/air/co
  const {Mesh}=require(process.argv[2]+'/mesh.js');
  // The actual ground grid has 0.625 spacing and a fixed diagonal.
  const surface=(x,z)=>{let ix=Math.floor((x+55)/.625),iz=Math.floor((z+55)/.625),a=ix*.625-55,b=iz*.625-55,u=(x-a)/.625,v=(z-b)/.625;const h00=height(a,b),h10=height(a+.625,b),h01=height(a,b+.625),h11=height(a+.625,b+.625);return u>=v?h00*(1-u)+h10*(u-v)+h11*v:h00*(1-v)+h01*(v-u)+h11*u;};
- for(const [x,z] of [[32,-26],[-21,35],[19,-2],[0,19],[-11,3],[16,-4]])for(const angle of [0,.61,1.57,2.4])for(const elevation of [0,6]){
+ const {coveLinkTrail}=require(process.argv[2]+'/island.js');
+ for(const [x,z] of [[32,-26],[-21,35],[19,-2],[0,19],[-11,3],[16,-4],...coveLinkTrail])for(const angle of [0,.61,1.57,2.4])for(const elevation of [0,6]){
   const e={id:1,kind:'slash',combo:4,x,z,y:height(x,z)+elevation,angle,time:.33};
   const m=new Mesh();prismGroundPatch(m,e,3.54,.9);const d=m.finish();
   assert.equal(d.length,elevation?84:5376);assert(d.every(Number.isFinite));
@@ -2619,13 +2639,13 @@ console.log('PASS: real movement coin pickup, actual spirit kill/drop and pendin
  assert(chargedLensBeat(.32).r>chargedLensBeat(.08).r+1.8);assert.equal(chargedLensBeat(.48).power,0);
  for(const angle of [0,.61,Math.PI,4.7])for(const elevation of [0,6])for(let t=0;t<58;t++){
   const e={id:883,kind:'heavystrike',time:0,x:3,z:8,y:height(3,8)+elevation,angle,combo:0};
-  const m=new Mesh();chargedLens(m,e,t/100);const d=m.finish();assert(d.length<22000&&d.every(Number.isFinite));
+  const m=new Mesh();chargedLens(m,e,t/100);const d=m.finish();assert(d.length<=11760&&d.every(Number.isFinite));
   if(t<=3||t>=48)assert.equal(d.length,0);
   for(let k=0;k<d.length;k+=7){assert(d[k+1]>(elevation?e.y:height(d[k],d[k+2]))+.3);assert(Math.hypot(d[k]-e.x,d[k+2]-e.z)<5.4);}
   const no=new Mesh();chargedLens(no,{...e,kind:'counterstrike'},.15);assert.equal(no.finish().length,0);
  }
 }
-console.log('PASS: independent charged-attack lenticular pressure shell, bounded elevation and expiry; counter unchanged');
+console.log('PASS: independent charged-attack crossed pressure ribbons, bounded elevation and expiry; counter unchanged');
 // Append to tests/wind-game.cjs. Existing total crystal assertions update to 18.
 {
   const {windRuin:w,ruinApproach:a,ruinLanding:p,platforms,crystalPositions,height,radius}=require(process.argv[2]+'/island.js');
@@ -2678,10 +2698,11 @@ console.log('PASS: independent charged-attack lenticular pressure shell, bounded
   for(let i=0;i<Math.ceil(1/dt);i++){a.update(dt);if(i===0)assert(a.z>start[2],'outward physical jump');if(a.air){a.jump();assert.equal(a.wallJumpAt,at);}if(a.z<34.85)break;}
   a.stickX=a.stickY=0;wait(a,dt,.7);assert(!a.air&&!a.wallJumpUsed&&wallTop(a.x,a.z,a.y)&&a.y===windRuin.topY);
   steer(a,21.7,34.8,dt);steer(a,ruinLanding.x,ruinLanding.z,dt);wait(a,dt,.5);assert(a.collected&(1<<17)&&a.hp===5);
-  // Ordinary grounded walk is blocked and holding jump cannot cause a
-  // second jump or upward wall run. A distinct second press is required.
+  // Ordinary grounded walk is blocked. Forward jump at the marked face
+  // starts a horizontal run near its apex, never a second upward jump.
+  // A distinct second press is required.
   const walked=safe();walked.x=17.8;walked.z=37.05;walked.y=height(walked.x,walked.z);walked.stickY=-1;wait(walked,dt,.8);assert(walked.z>=wallFaceZ-.001&&!walked.wallRunning&&!walked.wallJumpReady);
-  walked.jump();walked.jumpHeld=true;wait(walked,dt,.5);assert(!walked.wallRunning&&!walked.wallJumpUsed&&walked.wallJumpAt<0);
+  walked.jump();walked.jumpHeld=true;wait(walked,dt,.5);assert(walked.wallRunning&&!walked.wallJumpUsed&&walked.wallJumpAt<0&&walked.vy===-WALL_DROP);
   const both=fixture(dt),right=both.x,level=both.y;both.stickX=-1;wait(both,dt,.22);assert(both.wallRunning&&both.wallDirection===-1&&both.x<right-1&&both.y<=level&&Math.abs(both.face+Math.PI/2)<.01);
   const drained=fixture(dt),s=drained.stamina,y=drained.y,x=drained.x;drained.update(dt);assert(Math.abs(s-drained.stamina-WALL_DRAIN*dt)<1e-6&&Math.abs(drained.x-x-WALL_SPEED*dt)<.001&&Math.abs(y-drained.y-WALL_DROP*dt)<.001);
   drained.stamina=.1;drained.update(dt);assert(!drained.wallRunning&&drained.stamina===0&&drained.wallBlocked);drained.update(dt);assert(!drained.wallRunning);
@@ -3002,7 +3023,7 @@ console.log('PASS: Miro actual live pavilion/station/return route at four rates,
   assert(signObstacles.every(p=>obstacles.includes(p)));
   for(const p of [...coinPositions,...crystalPositions])for(const [x,z,r] of signObstacles)assert(Math.hypot(p.x-x,p.z-z)>r+1);
   const a=windTrailSigns().finish();
-  assert(a.length>0&&a.length<12000&&a.every(Number.isFinite));
+  assert(a.length===trailSigns.length*272*3*7&&a.every(Number.isFinite));
   for(const fps of [20,30,60,120]){
     const g=new Game();g.run=true;
     const walk=q=>{for(let i=0;i<fps*10;i++){
@@ -3158,7 +3179,7 @@ console.log('PASS: v6 optional grotto crystal actual pickup/revisit at four rate
 }
 console.log('PASS: charged outer halo joins briefly, contracts into existing core, bounded at rotated and elevated casts');
 {
-  const {eastHeadland:s,headlandTrail,headlandLift,headlandObstacle,obstacles,height,baseHeight,coastRavineLift,ruinApproachLift,satelliteHeight,radius,crystalPositions}=require(process.argv[2]+'/island.js');
+  const {eastHeadland:s,headlandTrail,headlandLift,headlandObstacle,obstacles,height,baseHeight,coastRavineLift,ruinApproachLift,northCapeLift,northTerraceHeight,westValleyHeight,northMoorHeight,satelliteHeight,radius,crystalPositions}=require(process.argv[2]+'/island.js');
   const {headlandBeacon,terrain,meadow}=require(process.argv[2]+'/scenery.js');
   const {coinPositions}=require(process.argv[2]+'/currency.js');
   assert(obstacles.includes(headlandObstacle));
@@ -3166,7 +3187,7 @@ console.log('PASS: charged outer halo joins briefly, contracts into existing cor
   assert(height(s.x,s.z)-baseHeight(s.x,s.z)>5.39);
   for(let x=-55;x<=55;x+=.625)for(let z=-55;z<=55;z+=.625){
     const q=((x-s.x)/s.width)**2+((z-s.z)/s.depth)**2;
-    if(q>=1||radius(x,z)>=50.1){assert.equal(headlandLift(x,z),0);assert.equal(height(x,z),Math.max(baseHeight(x,z)+coastRavineLift(x,z)+ruinApproachLift(x,z),satelliteHeight(x,z)));}
+    if(q>=1||radius(x,z)>=50.1){assert.equal(headlandLift(x,z),0);assert.equal(height(x,z),northMoorHeight(x,z,westValleyHeight(x,z,northTerraceHeight(x,z,Math.max(baseHeight(x,z)+coastRavineLift(x,z)+ruinApproachLift(x,z)+northCapeLift(x,z),satelliteHeight(x,z))))));}
     else assert(height(x,z)>=baseHeight(x,z));
   }
   for(const p of [...coinPositions,...crystalPositions.slice(0,20)]){
@@ -3343,7 +3364,7 @@ console.log('PASS: counter grip sweep crosses the committed impact, raised prepa
  const {KEEPER}=require(process.argv[2]+'/quest.js');
  const {enemyMarkerSnapshot}=require(process.argv[2]+'/minimap.js');
  assert(coastPath.startsWith('M')&&coastPath.endsWith('Z')&&!coastPath.includes('NaN'));assert(mainTrailPath.length>400&&windTrailPath.length>100);
- assert.equal(mapX(0),56);assert.equal(mapY(-56),0);assert.deepEqual(mapLandmarks.hubPlaza,hubPlaza);
+ const {WORLD_MAP}=require(process.argv[2]+'/world-regions.js');assert.equal(mapX(WORLD_MAP.minX),0);assert.equal(mapY(WORLD_MAP.minZ),0);assert.equal(mapX(0),-WORLD_MAP.minX);assert.equal(mapY(0),-WORLD_MAP.minZ);assert.deepEqual(mapLandmarks.hubPlaza,hubPlaza);
  assert(!crystalPublic(18)&&crystalPositions[18]===mossGrotto&&crystalPublic(19)&&crystalPositions[19].x===skyIslet.x);
  const a=new Game();const snapshot=()=>({...a,enemyMarkers:enemyMarkerSnapshot(a.enemies).enemyMarkers});
  let markers=explorationMarkers(snapshot(),defaultMapFilters());
@@ -3374,7 +3395,7 @@ console.log('PASS: expanded map accurate island and world markers, quest/filter 
 }
 console.log('PASS: recall catching turn precedes the delayed crest release; continuous bounded visual weight and motion override');
 {
-  const {coastRavineRidges,coastRavineLift,coastRavineTrail,coastWindow:s,coastWindowObstacles,obstacles,height,baseHeight,headlandLift,ruinApproachLift,satelliteHeight,radius,crystalPositions}=require(process.argv[2]+'/island.js');
+  const {coastRavineRidges,coastRavineLift,coastRavineTrail,coastWindow:s,coastWindowObstacles,obstacles,height,baseHeight,headlandLift,ruinApproachLift,northCapeLift,northTerraceHeight,westValleyHeight,northMoorHeight,satelliteHeight,radius,crystalPositions}=require(process.argv[2]+'/island.js');
   const {coastWindowMesh,terrain,meadow}=require(process.argv[2]+'/scenery.js');
   const {coinPositions}=require(process.argv[2]+'/currency.js');
   assert.equal(crystalPositions.length,23);
@@ -3382,7 +3403,7 @@ console.log('PASS: recall catching turn precedes the delayed crest release; cont
   for(const p of [...coinPositions,...crystalPositions]){assert.equal(coastRavineLift(p.x,p.z),0);for(const [x,z,r] of coastWindowObstacles)assert(Math.hypot(p.x-x,p.z-z)>r+1);}
   for(let x=-55;x<=55;x+=.625)for(let z=-55;z<=55;z+=.625){
     if(x < -44 || x > -32.5 || z < 7.3 || z > 21.5 || radius(x,z)>=50.1)
-      assert.equal(height(x,z),Math.max(baseHeight(x,z)+headlandLift(x,z)+ruinApproachLift(x,z),satelliteHeight(x,z)),'only local ravine and satellite terrain may change');
+      assert.equal(height(x,z),northMoorHeight(x,z,westValleyHeight(x,z,northTerraceHeight(x,z,Math.max(baseHeight(x,z)+headlandLift(x,z)+ruinApproachLift(x,z)+northCapeLift(x,z),satelliteHeight(x,z))))),'only authored local ravine, satellite and northern terrace and western valley terrain may change');
     assert(coastRavineLift(x,z)>=0);
   }
   for(const p of coastRavineRidges)assert(height(p.x,p.z)-baseHeight(p.x,p.z)>3.5);
@@ -3428,7 +3449,8 @@ console.log('PASS: recall catching turn precedes the delayed crest release; cont
  };
  for(const hz of [20,30,60,120]){
   const dt=1/hz,g=new Game();
-  for(const [x,z] of [[4,22],[12,24],[20,27],[30,27],[34,25]])steer(g,x,z,dt);
+  // Approach along the outside of the expanded tea hall, not through its new closed body.
+  for(const [x,z] of [[.8,24.4],[2.5,27.7],[5,27.7],[12,27.7],[20,27],[30,27],[34,25]])steer(g,x,z,dt);
   assert(Math.hypot(g.x-34,g.z-25)<.25&&g.hp===5&&!g.air);
   for(let i=0;i<Math.ceil(.4/dt);i++)g.update(dt);
   assert(g.safeShore[0]>25,'real recent dry checkpoint');
@@ -3497,7 +3519,7 @@ console.log('PASS: recall catching turn precedes the delayed crest release; cont
  console.log('PASS: live mainland-to-satellite glide and return updraft, each dry island checkpoint, walking sea-gap rejection, old ocean boundary, shared stamina and no combat changes at four rates');
 }
 {
-  const {oceanIslet:s,satelliteLanding:l,satelliteLift:c,satelliteCrystal:p,satelliteBounds,satelliteDry,satelliteHeight,satelliteObstacles,obstacles,baseHeight,headlandLift,coastRavineLift,ruinApproachLift,height,radius,crystalPositions,currents}=require(process.argv[2]+'/island.js');
+  const {oceanIslet:s,satelliteLanding:l,satelliteLift:c,satelliteCrystal:p,satelliteBounds,satelliteDry,satelliteHeight,satelliteObstacles,obstacles,baseHeight,headlandLift,coastRavineLift,ruinApproachLift,northCapeLift,northTerraceHeight,westValleyHeight,northMoorHeight,height,radius,crystalPositions,currents}=require(process.argv[2]+'/island.js');
   const {satelliteTerrain,satelliteScenery}=require(process.argv[2]+'/scenery.js');
   const {satelliteCoastPath,crystalPublic,mapLandmarks,mapX,mapY}=require(process.argv[2]+'/exploration-map.js');
   assert.equal(crystalPositions.length,23);
@@ -3511,7 +3533,7 @@ console.log('PASS: recall catching turn precedes the delayed crest release; cont
   for(let x=50;x<=55;x+=.25)assert(height(x,5)<0&&satelliteBounds(x,5)&&!satelliteDry(x,5));
   assert(!satelliteBounds(58,15)&&!satelliteBounds(68,5)&&!satelliteBounds(61,-7));
   for(let x=-55;x<=55;x+=.625)for(let z=-55;z<=55;z+=.625){
-    if(x<54.65||z<.1||z>9.9)assert.equal(height(x,z),baseHeight(x,z)+headlandLift(x,z)+coastRavineLift(x,z)+ruinApproachLift(x,z));
+    if(x<54.65||z<.1||z>9.9)assert.equal(height(x,z),northMoorHeight(x,z,westValleyHeight(x,z,northTerraceHeight(x,z,baseHeight(x,z)+headlandLift(x,z)+coastRavineLift(x,z)+ruinApproachLift(x,z)+northCapeLift(x,z)))));
   }
   for(const crystal of crystalPositions.slice(0,20))assert.equal(height(crystal.x,crystal.z),baseHeight(crystal.x,crystal.z)+headlandLift(crystal.x,crystal.z)+coastRavineLift(crystal.x,crystal.z));
   const mesh=satelliteTerrain().finish(),nature=satelliteScenery().finish();
@@ -3522,7 +3544,7 @@ console.log('PASS: recall catching turn precedes the delayed crest release; cont
   for(const [,X,Z] of satelliteCoastPath.matchAll(/[ML](\d+\.\d+),(\d+\.\d+)/g)){
     const x=Number(X)-mapX(0),z=Number(Z)-mapY(0);
     assert(Math.abs(height(x,z))<.035,'map coast follows actual waterline');
-    assert(Number(X)<126&&Number(Z)<126);
+    const {MAP_EXTENT}=require(process.argv[2]+'/map-view.js');assert(Number(X)<MAP_EXTENT&&Number(Z)<MAP_EXTENT);
   }
   assert(crystalPublic(20)&&!crystalPublic(18)&&mapLandmarks.satelliteLift===c);
   // Compact minimap's translated .72 scale fits even the eastern end of
@@ -3612,7 +3634,7 @@ console.log('PASS: moving blade pressure crest narrows leading and trailing tips
  const saved=g=>encodeProgress({keeper:g.keeperQuest,currency:g.currency,main:{complete:g.mainComplete,crystals:g.mainCrystals},station:g.stationActive,mechanic:g.mechanicQuest,collected:g.collected,puzzle:g.puzzleMask});
  for(const hz of [20,30,60,120])for(const hero of [0,1])for(const held of [false,true]){
   const dt=1/hz,g=new Game();g.hero=hero;
-  for(const [x,z] of [[4,22],[12,24],[20,27],[29,20],[34,13],[32,5],[29,-1],[25,-1],[21,-1],[18.5,-3.15]])steer(g,x,z,dt);
+  for(const [x,z] of [[.8,24.4],[2.5,27.7],[5,27.7],[12,27.7],[20,27],[29,20],[34,13],[32,5],[29,-1],[25,-1],[21,-1],[18.5,-3.15]])steer(g,x,z,dt);
   assert(g.hp===5&&g.puzzleNear===0&&g.canStartPuzzle&&!g.crystalUnlocked(21));
   g.paused=true;assert(!g.startPuzzle());g.paused=false;g.jump();assert(!g.startPuzzle());wait(g,dt,1.2);
   assert(g.startPuzzle()&&g.puzzleMask===1&&!g.startPuzzle()&&!g.crystalUnlocked(21));
@@ -3645,7 +3667,7 @@ console.log('PASS: moving blade pressure crest narrows leading and trailing tips
  console.log('PASS: actual two-rotor path both heroes and four rates, explicit and charged at committed impact, locked reward, one-time collection, v7 migration and invalid states');
 }
 {
-  const {windRuin:w,ruinWallLaunch:l,ruinLaunchBank:b,ruinLanding:p,ruinApproachLift,height,baseHeight,headlandLift,coastRavineLift,satelliteHeight,crystalPositions}=require(process.argv[2]+'/island.js');
+  const {windRuin:w,ruinWallLaunch:l,ruinLaunchBank:b,ruinLanding:p,ruinApproachLift,height,baseHeight,headlandLift,coastRavineLift,northCapeLift,northTerraceHeight,westValleyHeight,northMoorHeight,satelliteHeight,crystalPositions}=require(process.argv[2]+'/island.js');
   const {windRuinMesh,ruinMarkers,terrain,meadow}=require(process.argv[2]+'/scenery.js');
   const {coinPositions}=require(process.argv[2]+'/currency.js');
   assert.equal(crystalPositions.length,23);
@@ -3660,7 +3682,7 @@ console.log('PASS: moving blade pressure crest narrows leading and trailing tips
   assert(highest+8.8**2/(2*19)<w.topY-.75);
   for(let x=-55;x<=55;x+=.625)for(let z=-55;z<=55;z+=.625){
     const q=((x-b.x)/b.width)**2+((z-b.z)/b.depth)**2;
-    if(q>=1)assert.equal(height(x,z),Math.max(baseHeight(x,z)+headlandLift(x,z)+coastRavineLift(x,z),satelliteHeight(x,z)));
+    if(q>=1)assert.equal(height(x,z),northMoorHeight(x,z,westValleyHeight(x,z,northTerraceHeight(x,z,Math.max(baseHeight(x,z)+headlandLift(x,z)+coastRavineLift(x,z)+northCapeLift(x,z),satelliteHeight(x,z))))));
   }
   for(const p of [...coinPositions,...crystalPositions])assert.equal(ruinApproachLift(p.x,p.z),0);
   const a=windRuinMesh().finish(),m=ruinMarkers().finish();
@@ -3983,22 +4005,23 @@ console.log('PASS: observation map is optional, uses exact authored coordinates 
 }
 console.log('PASS: perfect dodge full pale-gold rim, restrained cross-plane, progressive angular release and unchanged expiry');
 {
- const {travelIslet,travelIsletDry,travelIsletBounds,travelIsletHeight,travelCrystal,hubTravelGate,isletTravelGate,travelGatePosts,travelObstacles,obstacles,crystalPositions,height,baseHeight,headlandLift,coastRavineLift,ruinApproachLift,satelliteHeight}=require(process.argv[2]+'/island.js');
+ const {travelIslet,travelIsletDry,travelIsletBounds,travelIsletHeight,travelCrystal,hubTravelGate,isletTravelGate,travelGatePosts,travelObstacles,obstacles,crystalPositions,height,baseHeight,headlandLift,coastRavineLift,ruinApproachLift,northCapeLift,satelliteHeight}=require(process.argv[2]+'/island.js');
  const {travelGateMesh,travelGateFloor,travelIsletTerrain,travelIsletScenery}=require(process.argv[2]+'/scenery.js');
  assert.equal(crystalPositions[22],travelCrystal);assert(travelIsletBounds(travelIslet.x,travelIslet.z));
  assert(travelIsletDry(0,59.7)&&travelIsletDry(travelCrystal.x,travelCrystal.z)&&travelIsletDry(isletTravelGate.x,isletTravelGate.z));
  for(let z=51;z<=55;z+=.1)assert(height(0,z)<0,'island must not be joined to mainland');
- for(let z=54;z<69;z+=.25)for(let x=-10;x<=10;x+=.25){
+ for(let z=54;z<69;z+=.25)for(let x=-14;x<=14;x+=.25){
    if(!travelIsletBounds(x,z))assert.equal(travelIsletHeight(x,z),baseHeight(x,z));
-   if(!travelIsletBounds(x,z))assert.equal(height(x,z),Math.max(baseHeight(x,z)+headlandLift(x,z)+coastRavineLift(x,z)+ruinApproachLift(x,z),satelliteHeight(x,z)));
+   if(!travelIsletBounds(x,z))assert.equal(height(x,z),Math.max(baseHeight(x,z)+headlandLift(x,z)+coastRavineLift(x,z)+ruinApproachLift(x,z)+northCapeLift(x,z),satelliteHeight(x,z)));
  }
- assert(!travelIsletBounds(0,52)&&!travelIsletBounds(10,61)&&!travelIsletBounds(0,69));
+ assert(!travelIsletBounds(0,52)&&!travelIsletBounds(13,61)&&!travelIsletBounds(-13,61)&&!travelIsletBounds(0,69));
+ assert(travelIsletDry(8,61)&&travelIsletDry(-8,61),'new residential shoulders must be real dry land');
  assert(travelObstacles.every(p=>obstacles.includes(p)));
  for(const g of [hubTravelGate,isletTravelGate]){
    for(const [x,z,r] of travelGatePosts)assert(Math.hypot(x-g.x,z-g.z)>g.r+r+.1);
  }
  for(const p of crystalPositions.slice(0,22))for(const [x,z,r] of travelObstacles)assert(Math.hypot(p.x-x,p.z-z)>r+1);
- for(const [f,max] of [[travelGateMesh,1500],[travelGateFloor,320],[travelIsletTerrain,1800],[travelIsletScenery,2200]]){
+ for(const [f,max] of [[travelGateMesh,1500],[travelGateFloor,320],[travelIsletTerrain,3200],[travelIsletScenery,2200]]){
    const data=f().finish();assert(data.length>0&&data.length/21<=max&&data.every(Number.isFinite));
  }
  // Test hub approach and return with the real v171 Game and enemies.
@@ -4024,7 +4047,7 @@ console.log('PASS: perfect dodge full pale-gold rim, restrained cross-plane, pro
   assert.deepEqual(center,[p.x,spring-.47,p.z-.02]);
   assert(center[1]+1.70+.095<spring+1.79*.75);
  }
- assert.equal((travelCoastPath.match(/[ML]/g)||[]).length,64);assert(!travelCoastPath.includes('NaN'));
+ assert.equal((travelCoastPath.match(/[ML]/g)||[]).length,176);assert(!travelCoastPath.includes('NaN'));
  const state={x:0,z:20,face:0,collected:0,mainComplete:false,keeperQuest:'offered',mechanicQuest:'offered',stationActive:false,enemyMarkers:[]};
  const m=(done,f=defaultMapFilters())=>explorationMarkers({...state,mainComplete:done},f);
  assert(m(false).some(p=>p.id==='hub-travel'&&p.state==='locked'));
@@ -4221,3 +4244,929 @@ console.log('PASS: prism spherical air pressure grows from committed contact, ca
  }
 }
 console.log('PASS: wayfarer shelter finite grounded paving, collidable supports and access/return at 4 frame rates on both heroes');
+// OPTIONAL SPIRIT TRIAL: actual traversal from the initial spawn and real
+// attacks. Temporary challenge enemies cannot mint ordinary spirit coins.
+{
+ const {COMBAT_TRIAL,COMBAT_TRIAL_WAVES,insideCombatTrial}=require(process.argv[2]+'/combat-trial.js');
+ const {enemySpawns,obstacles,platforms}=require(process.argv[2]+'/island.js');
+ const {decodeProgress,encodeProgress,freshCurrency}=require(process.argv[2]+'/currency.js');
+ const {explorationMarkers,defaultMapFilters}=require(process.argv[2]+'/exploration-map.js');
+ const {enemyMarkerSnapshot}=require(process.argv[2]+'/minimap.js');
+ for(const wave of COMBAT_TRIAL_WAVES)for(const [x,z] of wave){
+  assert(insideCombatTrial(x,z));assert(height(x,z)>.75);assert(obstacles.every(([a,b,r])=>Math.hypot(x-a,z-b)>r+.65));assert(platforms.every(p=>Math.hypot(x-p.x,z-p.z)>p.r+.65));
+ }
+ const legacy=decodeProgress(JSON.stringify({v:9,keeper:'offered',currency:freshCurrency(),observation:{stage:'offered',mask:0}}));
+ assert.equal(legacy.combatTrial,undefined);assert.equal(new Game().combatTrialCompleted,false);
+ assert.equal(decodeProgress(JSON.stringify({v:9,keeper:'offered',currency:freshCurrency(),combatTrial:'true'})).combatTrial,false);
+ const marker=g=>explorationMarkers({...g,combatTrialActive:g.combatTrialActive,...enemyMarkerSnapshot(g.enemies)},defaultMapFilters()).find(m=>m.id==='combat-trial-start');
+ for(const dt of [.05,1/30,1/60,1/120]){
+  const wait=(g,condition,limit=15)=>{for(let i=0;i<Math.ceil(limit/dt)&&!condition();i++)g.update(dt);assert(condition(),'condition reached at '+1/dt+' fps')};
+  const move=(g,x,z)=>{
+   wait(g,()=>{
+    const dx=x-g.x,dz=z-g.z,d=Math.hypot(dx,dz);if(d<=.4)return true;
+    g.stickX=dx/d;g.stickY=dz/d;g.run=d>1;return false;
+   });g.stickX=g.stickY=0;g.run=false;
+  };
+  const walkRoute=g=>{for(const [x,z] of [[0,0],[0,-14],[7,-14],[7,-21],[12,-21],[12,-30.8]])move(g,x,z);wait(g,()=>g.canStartCombatTrial,3)};
+  const placeStart=g=>{g.x=COMBAT_TRIAL.startX;g.z=COMBAT_TRIAL.startZ;g.y=height(g.x,g.z);g.air=false;g.vy=0;};
+  for(const hero of [0,1]){
+   const g=new Game();g.hero=hero;
+   assert(!g.startCombatTrial());assert.equal(marker(g).state,'open');
+   walkRoute(g);assert.equal(g.hp,5);const initialCount=g.enemies.length,ledger=g.currency.spirits.slice(),coins=g.coins,defeated=g.defeated;
+   assert(g.startCombatTrial());assert(!g.startCombatTrial());assert.equal(g.combatTrialStage,1);assert.equal(g.combatTrialRemaining,1);assert.equal(g.enemies.length,initialCount+1);assert.equal(marker(g).state,'ready');
+   assert.equal(g.partyBlocked,'combat');assert(!g.canTravel);
+   let stage2=false,gap=false;
+   for(let i=0;i<Math.ceil(25/dt)&&g.combatTrialActive;i++){
+    stage2||=g.combatTrialStage===2;gap||=g.combatTrialIntermission;
+    if(!g.combatTrialIntermission&&g.combatTrialRemaining>0){
+     if(g.combatTrialStage===2&&g.charge===3&&g.ultimateLeft<=0&&g.attackLeft<=0&&g.skillLeft<=0)g.ultimate();
+     else if(g.ultimateLeft<=0&&g.skillLeft<=0&&i%Math.max(1,Math.floor(.22/dt))===0)g.attack();
+    }
+    g.update(dt);
+   }
+   assert(stage2&&gap);assert.equal(g.combatTrialStatus,'won');assert(g.combatTrialCompleted&&g.combatTrialRewardedNow);assert.equal(marker(g).state,'done');
+   assert.equal(g.coins,coins+COMBAT_TRIAL.reward);assert.deepEqual(g.currency.spirits,ledger);assert.equal(g.defeated,defeated);assert.equal(g.enemies.length,initialCount);
+   const p={keeper:g.keeperQuest,currency:g.currency,observation:{stage:g.observationQuest,mask:g.observationMask},combatTrial:g.combatTrialCompleted};
+   const restored=new Game();restored.restoreProgress(decodeProgress(encodeProgress(p)));
+   assert(restored.combatTrialCompleted);assert.equal(restored.coins,coins+COMBAT_TRIAL.reward);assert.equal(restored.combatTrialStatus,'idle');assert.equal(restored.enemies.length,enemySpawns.length);
+   // Replay after reload with the reward already collected. Real hits still
+   // advance both waves, without producing a second coin reward.
+   placeStart(restored);assert(restored.startCombatTrial());let retryStage2=false;
+   for(let i=0;i<Math.ceil(25/dt)&&restored.combatTrialActive;i++){
+    retryStage2||=restored.combatTrialStage===2;
+    if(!restored.combatTrialIntermission&&restored.combatTrialRemaining>0){
+     if(restored.combatTrialStage===2&&restored.charge===3&&restored.ultimateLeft<=0&&restored.attackLeft<=0)restored.ultimate();
+     else if(restored.ultimateLeft<=0&&i%Math.max(1,Math.floor(.22/dt))===0)restored.attack();
+    }
+    restored.update(dt);
+   }
+   assert(retryStage2);assert.equal(restored.combatTrialStatus,'won');assert(!restored.combatTrialRewardedNow);
+   assert.equal(restored.coins,coins+COMBAT_TRIAL.reward);assert.equal(restored.defeated,0);
+  }
+  const cancel=new Game();placeStart(cancel);const originals=cancel.enemies.slice();assert(cancel.startCombatTrial());assert(cancel.cancelCombatTrial());assert.deepEqual(cancel.enemies,originals);assert.equal(cancel.coins,0);assert(!cancel.combatTrialCompleted);assert.equal(cancel.combatTrialFailure,'cancel');assert(cancel.startCombatTrial());
+  cancel.stickY=1;cancel.run=true;
+  wait(cancel,()=>!cancel.combatTrialActive,3);assert.equal(cancel.combatTrialFailure,'left');assert.equal(cancel.enemies.length,enemySpawns.length);assert.equal(cancel.coins,0);
+  const death=new Game();placeStart(death);assert(death.startCombatTrial());death.hp=1;wait(death,()=>!death.combatTrialActive,6);assert.equal(death.combatTrialFailure,'death');assert.equal(death.hp,5);assert.equal(death.enemies.length,enemySpawns.length);assert.equal(death.coins,0);
+  const blocked=new Game();placeStart(blocked);blocked.enemies[0].x=blocked.x;blocked.enemies[0].z=blocked.z+3;assert(!blocked.startCombatTrial());
+  // The actual long-range ultimate would normally reach this northern
+  // sentry; trial aiming/impact must leave the ordinary encounter intact.
+  const isolation=new Game();placeStart(isolation);assert(isolation.startCombatTrial());
+  const sentry=isolation.enemies[6],dx=sentry.x-isolation.x,dz=sentry.z-isolation.z,d=Math.hypot(dx,dz);
+  assert(d<19);isolation.charge=3;isolation.stickX=dx/d;isolation.stickY=dz/d;isolation.ultimate();isolation.stickX=isolation.stickY=0;
+  wait(isolation,()=>isolation.ultimateHit);assert.equal(sentry.hp,3);assert.equal(isolation.defeated,0);assert(isolation.currency.spirits.every(p=>p===null));
+  // Even an ordinary foe that has wandered to the ring while the
+  // challenge is running cannot target/damage its participant.
+  const intruder=new Game();placeStart(intruder);assert(intruder.startCombatTrial());
+  const normal=intruder.enemies[0],guard=intruder.enemies[6];
+  for(const enemy of [normal,guard]){enemy.x=intruder.x;enemy.z=intruder.z;enemy.windup=.001;}
+  intruder.update(dt);assert.equal(intruder.hp,5);assert.equal(normal.hp,3);assert.equal(guard.hp,3);
+  assert(intruder.cancelCombatTrial());assert.equal(intruder.enemies.length,enemySpawns.length);assert.equal(intruder.charge,0);assert.equal(intruder.coins,0);
+  const reset=new Game();placeStart(reset);assert(reset.startCombatTrial());reset.restoreProgress(legacy);assert.equal(reset.combatTrialStatus,'idle');assert.equal(reset.enemies.length,enemySpawns.length);assert(!reset.combatTrialCompleted);
+ }
+}
+console.log('PASS: live route from spawn for both heroes at 20/30/60/120fps, authored 1→2 spirit combat waves with real attacks/ultimate, map marker, v9 migration and once-only reward, replay, cancel, exit, death/reset, no normal spirit reward/count pollution');
+
+{
+ const {riftAirWakeBeat,drawRiftAirWake,riftBeat}=require(process.argv[2]+'/rift.js'),{Mesh}=require(process.argv[2]+'/mesh.js');
+ assert.equal(riftAirWakeBeat(.07,16,6).power,0);assert(riftAirWakeBeat(.29,7.9,2).power>.8);
+ for(let k=0;k<8;k++)for(let i=0;i<125;i++){const t=i/100,d=4.1+Math.floor(k/2)*3.8+(k%2?.9:0),b=riftAirWakeBeat(t,d,k);assert(Object.values(b).every(Number.isFinite)&&b.power>=0&&b.power<=1&&b.spread<=8.1+1e-8&&b.lift<=4.25+1e-8);if(riftBeat(t).front<d)assert.equal(b.power,0);}
+ for(const angle of [0,.9,Math.PI,4.7])for(const eY of [0,7])for(const age of [0,.15,.25,.35,.55,.72,1.05]){const m=new Mesh(),e={id:5,x:0,z:13,y:height(0,13)+eY,angle};drawRiftAirWake(m,e,age);const f=m.finish();assert(f.every(Number.isFinite)&&f.length<40000);if(age===0||age===1.05)assert.equal(f.length,0);if(age===.35)assert(f.length>100);}
+}
+console.log('PASS: independent elevated rift wake sheets wait for travelling front, curl outward and expire with finite bounded geometry');
+
+{
+const {Game}=require(process.argv[2]+'/play.js');
+const A=require(process.argv[2]+'/island.js'),S=require(process.argv[2]+'/scenery.js');
+const {coinPositions}=require(process.argv[2]+'/currency.js');
+const assert=require('node:assert/strict');
+for(const p of [...A.crystalPositions,...coinPositions])assert.equal(A.cottageRidgeLift(p.x,p.z),0);
+for(const [x,z,r] of A.obstacles)assert(Math.hypot(x-A.combatTrialSite.x,z-A.combatTrialSite.z)-r>A.combatTrialSite.r);
+for(let x=5.5;x<=18.5;x+=.5)for(let z=-39.5;z<=-26.5;z+=.5)assert.equal(A.cottageRidgeLift(x,z),0);
+for(const f of [S.cottageMesh,S.combatTrialFloor]){const v=f(32.6,-25.8,0).finish();assert(v.length>0&&v.every(Number.isFinite));}
+for(const hz of [20,30,60,120])for(const hero of [0,1]){
+ const g=new Game();g.hero=hero;
+ function steer(x,z){
+   g.run=true;
+   for(let i=0;i<20*hz;i++){let dx=x-g.x,dz=z-g.z,d=Math.hypot(dx,dz);if(d<.3&&!g.air){g.stickX=g.stickY=0;g.run=false;return;}g.stickX=dx/d;g.stickY=dz/d;g.update(1/hz);}
+   throw Error('blocked '+[x,z,g.x,g.z,g.hp,g.air]);
+ }
+ const road=[[5,18],[8,12],[8,0],[8,-8],[9,-13],[11,-13],[13,-13],[15,-13],[16.5,-11],[20,-11],[24,-14],...A.cottageTrail];
+ for(const p of road)steer(...p);assert.equal(g.hp,5);
+ assert(g.y>A.height(24,-15.6)+1.4);
+ for(const p of road.slice().reverse())steer(...p);steer(0,20);assert.equal(g.hp,5);
+}
+console.log('PASS: new actual cottage ridge approach and return with both heroes at four frame rates, old collectible heights and trial site unchanged, finite cottage and trial mesh');
+
+}
+{
+ const {WindGeometry}=require(process.argv[2]+'/effects.js');
+ for(const hero of [0,1])for(const kind of ['seal','charged']){
+  const g=new Game();g.hero=hero;g.enemies=[];if(kind==='seal')g.skill();else g.heavyAttack();
+  const geo=new WindGeometry(true);let peak=0;
+  for(let i=0;i<130;i++){g.update(1/60);const a=geo.build(g.time,g.fxEvents),b=geo.solidData();assert(a.every(Number.isFinite)&&b.every(Number.isFinite));peak=Math.max(peak,(a.length+b.length)/7);}
+  assert(peak>5000&&peak<(kind==='seal'?45000:18000),JSON.stringify({kind,hero,peak}));
+ }
+}
+console.log('PASS: bounded active Seal/charged dynamic mesh peak for both heroes, finite all actual game samples');
+// OPT-IN DIAGNOSTICS: measure actual timestamp intervals and assign them
+// to the rendered PREVIOUS action, keep local stats across pauses, and
+// separate mixed effects rather than guessing which caused a slow frame.
+{
+ const {FrameMeter,frameActivity,FRAME_ACTIVITIES}=require(process.argv[2]+'/performance.js');
+ const m=new FrameMeter();
+ m.frame(0,'exploration');m.frame(16.7,'charge');m.frame(66.7,'seal');m.frame(126.7,'ultimate');m.frame(136.7,'normal');m.frame(156.7,'mixed');m.frame(196.7,'exploration');
+ const s=m.activityStats();
+ assert.deepEqual(s.exploration,{rate:60,p95:17,slow:0,count:1});
+ assert.deepEqual(s.charge,{rate:20,p95:50,slow:0,count:1});
+ assert.deepEqual(s.seal,{rate:17,p95:60,slow:1,count:1});
+ assert.deepEqual(s.ultimate,{rate:100,p95:10,slow:0,count:1});
+ assert.deepEqual(s.normal,{rate:50,p95:20,slow:0,count:1});
+ assert.deepEqual(s.mixed,{rate:25,p95:40,slow:0,count:1});
+ m.pause();m.frame(100000,'seal');assert.deepEqual(m.activityStats(),s);
+ m.frame(100032,'seal');assert.equal(m.activityStats().seal.count,2);assert.equal(m.activityStats().seal.slow,1);
+ m.frame(NaN,'seal');m.frame(200000,'seal');assert.equal(m.activityStats().seal.count,2);
+ m.frame(199999,'seal');m.frame(200019,'seal');assert.equal(m.activityStats().seal.count,3);
+ m.reset();assert.deepEqual(m.activityStats(),{});
+ // Real active stall counts in mean and slow count, even above histogram
+ // ceiling. A session histogram does not store unbounded raw frames.
+ m.frame(0,'charge');m.frame(2500,'charge')
+ assert.deepEqual(m.activityStats().charge,{rate:0,p95:1000,slow:1,count:1});
+ m.reset();
+ for(let i=0;i<100001;i++)m.frame(i*16.667,'exploration');
+ assert.deepEqual(m.activityStats().exploration,{rate:60,p95:17,slow:0,count:100000});
+ m.reset();m.frame(0);m.frame(1000);assert.deepEqual(m.activityStats(),{},'global-only meter still works without per-action labels');
+ // Ordinary real game input timelines, including lingering visual tail.
+ for(const dt of [.05,1/30,1/60,1/120]){
+  for(const [command,label] of [['attack','normal'],['heavyAttack','charge'],['skill','seal'],['ultimate','ultimate']]){
+   const g=safe();g.charge=3;assert.equal(frameActivity(g),'exploration');g[command]();
+   let active=false,late=false;
+   for(let i=0;i<Math.ceil(12/dt);i++){
+    const a=frameActivity(g);assert(FRAME_ACTIVITIES.includes(a));active||=a===label;
+    if(label==='normal'&&g.attackLeft===0||label==='charge'&&g.heavyLeft===0||label==='seal'&&g.skillLeft===0||label==='ultimate'&&g.ultimateLeft===0)late||=a===label;
+    g.update(dt);
+   }
+   assert(active,'observed real action '+label);assert(late,'effect tail included '+label);assert.equal(frameActivity(g),'exploration');
+  }
+ }
+ const g=safe();
+ const e={id:1,kind:'heavy',time:0,x:0,y:0,z:0,angle:0,combo:0};
+ g.fxEvents=[e,{...e,kind:'skill'}];g.time=.2;assert.equal(frameActivity(g),'mixed');
+ g.fxEvents=[{...e,kind:'shadow'},{...e,time:1},{...e,kind:'skill',time:-20}];assert.equal(frameActivity(g),'exploration');
+ g.fxEvents=[];g.heavyLeft=.5;g.counterMode=true;assert.equal(frameActivity(g),'normal');
+ g.skillLeft=.6;assert.equal(frameActivity(g),'mixed');g.ultimateLeft=.5;assert.equal(frameActivity(g),'ultimate');
+}
+console.log('PASS: opt-in previous-frame activity attribution, 6 local buckets, pause/invalid clock gaps, true active stalls, bounded session statistics, and live action/tail classification at 20/30/60/120fps');
+
+{
+const dir=process.argv[2];
+const {partitionStaticTriangles,clipFrustum,staticBounds,staticVisible,visibleStaticRanges}=require(dir+'/static-visibility.js');
+const {terrain,meadow,village}=require(dir+'/scenery.js');
+// Final clip matrices sampled from actual v176 WebGL cameras: idle side/rear, hub, village, ridge, glide, Seal and both ultimate phases.
+const mat=[{"matrix":[0.8458414673805237,0,0,0,0,1.8155128955841064,-0.12767736613750458,-0.12765076756477356,0,-0.2336631566286087,-0.9920258522033691,-0.9918192028999329,0,-4.7884202003479,25.606996536254883,25.751646041870117]},{"matrix":[0.000673566188197583,0.23366308212280273,0.9920254945755005,0.9918188452720642,0,1.8155128955841064,-0.12767736613750458,-0.12765076756477356,0.8458412289619446,-0.00018607221136335284,-0.000789976678788662,-0.0007898121257312596,-16.916824340820312,-9.457962036132812,5.782278060913086,5.931057929992676]},{"matrix":[-0.8458403944969177,0.00037214430631138384,0.0015799527755007148,0.00157962366938591,0,1.8155128955841064,-0.12767736613750458,-0.12765076756477356,0.0013471317943185568,0.23366285860538483,0.9920245409011841,0.9918178915977478,-0.02694263681769371,-14.134940147399902,-14.074013710021973,-13.921096801757812]},{"matrix":[0.779071569442749,0.18325357139110565,0.3764083981513977,0.3763299882411957,0,1.7689650058746338,-0.2571341395378113,-0.2570805549621582,0.3293861746788025,-0.43343546986579895,-0.8902896046638489,-0.8901041150093079,-6.587723731994629,-0.5503864288330078,24.2469425201416,24.391876220703125]},{"matrix":[-0.12573492527008057,0.23465730249881744,0.9807497262954712,0.9805454015731812,0,1.8150418996810913,-0.12966115772724152,-0.12963414192199707,0.8364439606666565,0.035273876041173935,0.14742708206176758,0.14739637076854706,-5.652705192565918,-2.331366777420044,29.75560760498047,29.89939308166504]},{"matrix":[0.8416157960891724,0.023689841851592064,0.09901164472103119,0.0989910140633583,0,1.8150418996810913,-0.12966115772724152,-0.12963414192199707,0.08444324135780334,-0.2361082136631012,-0.9868137836456299,-0.9866082072257996,-22.827768325805664,-15.817230224609375,-15.458230018615723,-15.305025100708008]},{"matrix":[0.8458414673805237,0,0,0,0,1.7502336502075195,-0.29291561245918274,-0.29285457730293274,0,-0.5360667109489441,-0.9563562273979187,-0.9561569690704346,0,-14.887341499328613,29.52861976623535,29.672452926635742]},{"matrix":[0.8142912983894348,0.033071283251047134,0.2713314890861511,0.27127495408058167,-0.00013093982124701142,1.8272079229354858,-0.06589479744434357,-0.06588106602430344,0.23005124926567078,-0.11601939797401428,-0.9604446291923523,-0.9602445363998413,-4.380166053771973,-25.77735137939453,27.567909240722656,27.71215057373047]},{"matrix":[0.688677191734314,-0.2532792389392853,-0.5157157182693481,-0.5156082510948181,0.01706676371395588,1.7140346765518188,-0.23623126745224,-0.2361820489168167,-0.43601930141448975,-0.3329545855522156,-0.8238014578819275,-0.8236298561096191,7.324901580810547,-3.1738481521606445,24.126657485961914,24.271615982055664]},{"matrix":[-0.42576825618743896,-0.1257520616054535,-0.8777021169662476,-0.8775192499160767,-0.08665724098682404,1.929718255996704,-0.021176757290959358,-0.02117234468460083,-0.7837092876434326,-0.14505739510059357,0.4791736304759979,0.47907379269599915,17.09955406188965,-15.012825965881348,5.463550090789795,5.612396240234375]}];
+const a=terrain().finish(),p=partitionStaticTriangles(a);
+const u32=x=>new Uint32Array(x.buffer,x.byteOffset,x.length);
+const keys=x=>{const d=u32(x),r=[];for(let i=0;i<d.length;i+=21)r.push(d.slice(i,i+21).join(','));return r.sort()};
+assert.equal(p.data.length,a.length);assert.deepEqual(keys(p.data),keys(a),'every triangle and attribute bit-identical');
+assert(p.ranges.every(r=>!(r.first%3)&&!(r.count%3)&&r.bounds.count===r.count));assert.equal(p.ranges.reduce((n,r)=>n+r.count,0),a.length/7);
+let boundsForAll=[...p.ranges.map(r=>({data:p.data.subarray(r.first*7,(r.first+r.count)*7),bounds:r.bounds})),...meadow().map(t=>({data:t.mesh.finish(),bounds:staticBounds(t.mesh.finish())})),...village().crowns.map(t=>({data:t.mesh.finish(),bounds:staticBounds(t.mesh.finish())}))];
+const {archipelago}=require(dir+'/landscape.js');
+const spans=[],horizon=archipelago(spans).finish();
+assert.deepEqual(horizon,archipelago().finish(),'horizon original triangle order unchanged');
+assert.equal(spans.reduce((n,r)=>n+r.count,0),horizon.length/7);
+let cursor=0;
+const hr=spans.map(r=>{assert.equal(r.first,cursor);cursor+=r.count;const data=horizon.subarray(r.first*7,(r.first+r.count)*7),bounds=staticBounds(data);boundsForAll.push({data,bounds});return {...r,bounds};});
+let culled=0,samples=0;
+for(const camera of mat){
+ const m=camera.matrix,planes=clipFrustum(m);
+ for(const {data,bounds} of boundsForAll)for(const rift of [0,1]){
+  const visible=staticVisible(bounds,planes,rift);if(visible)continue;culled++;
+  const pad=.05+1.63*bounds.maxWind+.90*rift;
+  // Independently verify all corners of every vertex displacement envelope
+  // lie outside a common homogeneous clip plane, not merely centers.
+  assert(planes.some(plane=>{
+   let [x,y,z,w]=plane;
+   for(let i=0;i<data.length;i+=7){
+    const support=x*data[i]+y*data[i+1]+z*data[i+2]+w+pad*(Math.abs(x)+Math.abs(y)+Math.abs(z));
+    if(support>=0)return false;samples++;
+   }return true;
+  }));
+ }
+ const r=visibleStaticRanges(p.ranges,planes,1);
+ assert(r.every(v=>v.first%3===0&&v.count%3===0));
+ const expected=p.ranges.filter(r=>staticVisible(r.bounds,planes,1)).reduce((n,r)=>n+r.count,0);
+ assert.equal(r.reduce((n,v)=>n+v.count,0),expected);
+ const hs=visibleStaticRanges(hr,planes,0,3);
+ assert(hs.length<=3);
+ for(const x of hr.filter(r=>staticVisible(r.bounds,planes)))assert(hs.some(y=>x.first>=y.first&&x.first+x.count<=y.first+y.count),'draw budget must retain every potentially visible span');
+}
+assert(staticVisible(staticBounds(Float32Array.from([0,0,0,1,1,1,0])),clipFrustum(new Float32Array(16).fill(NaN))));
+const identity=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+assert(!staticVisible(staticBounds(Float32Array.from([2,0,0,1,1,1,0])),clipFrustum(identity)));
+const perspective=[1,0,0,0,0,1,0,0,0,0,-1.002002,-1,0,0,-.2002002,0];
+const pc=clipFrustum(perspective);
+assert(staticVisible(staticBounds(Float32Array.from([0,0,-2,1,1,1,0])),pc),'in front of perspective camera');
+assert(!staticVisible(staticBounds(Float32Array.from([0,0,2,1,1,1,0])),pc),'fully behind perspective camera');
+assert(staticVisible(staticBounds(Float32Array.from([0,0,-.035,1,1,1,0,0,0,-.16,1,1,1,0])),pc),'crosses perspective near plane; must not disappear');
+
+assert(staticVisible(staticBounds(Float32Array.from([1.8,0,0,1,1,1,.5])),clipFrustum(identity)),'wind-shifted candidate must be preserved');
+assert(staticVisible(staticBounds(Float32Array.from([1.8,0,0,1,1,1,0])),clipFrustum(identity),1),'rift-shifted candidate must be preserved');
+console.log('PASS bitwise-identical triangle multiset, merged exact ranges, conservative real matrices + vertex envelope checks', {chunks:p.ranges.length,culled,samples});
+
+}
+{
+ const {openingEdgeProfile}=require(process.argv[2]+'/duel.js');
+ const start=openingEdgeProfile(0),crest=openingEdgeProfile(.10),end=openingEdgeProfile(.437);
+ assert(crest.inner<start.inner&&crest.edgeScale>start.edgeScale&&crest.halo<start.halo);
+ assert.deepEqual(end,start);
+ for(let i=0;i<60;i++){
+  const p=openingEdgeProfile(i/100);
+  assert(p.inner>=.19&&p.inner<=.28&&p.shoulder>=.37&&p.shoulder<=.54&&p.edgeScale>=1&&p.edgeScale<=1.31&&p.halo>=3.3&&p.halo<=3.8);
+ }
+}
+console.log('PASS: narrow opening silver edge, original translucent silhouette and continuous pressure envelope');
+
+{
+const dir=process.argv[2];const A=require(dir+'/island.js'),S=require(dir+'/scenery.js'),{Game}=require(dir+'/play.js'),{coinPositions}=require(dir+'/currency.js'),assert=require('node:assert/strict');
+const c=A.coastTerraceLookout;
+
+assert(A.coastTerraceLift(c.x,c.z)>4);
+for(const p of [...A.crystalPositions,...coinPositions,...A.observationPosts,A.coastWindow,A.hubPlaza,A.mainShrine]){
+ assert.equal(A.coastTerraceLift(p.x,p.z),0,'previous mark unchanged');
+ for(const [x,z,r] of A.coastTerraceObstacles)assert(Math.hypot(x-p.x,z-p.z)>r+1);
+}
+for(const p of A.coastRavineTrail)assert.equal(A.coastTerraceLift(...p),0);
+for(const [x,z] of A.coastTerraceTrail)for(const [X,Z,r] of A.obstacles)assert(Math.hypot(x-X,z-Z)>r+.32);
+for(const [x,z,r] of A.coastTerraceObstacles){
+ const g=new Game();g.enemies=[];g.x=x+r+.85;g.z=z;g.y=A.height(g.x,g.z);
+ for(let i=0;i<20;i++)g.move(-Math.PI/2,4.2,.05);
+ assert(Math.hypot(g.x-x,g.z-z)>r+.319,'visible rock has physical collision');
+}
+const m=S.coastTerraceScenery().finish();assert(m.length>0&&m.length<20000&&m.every(Number.isFinite));
+let min=Infinity,max=0;
+for(let i=1;i<A.coastTerraceTrail.length;i++){
+ const a=A.coastTerraceTrail[i-1],b=A.coastTerraceTrail[i];
+ for(let j=0;j<=16;j++){let t=j/16,x=a[0]+t*(b[0]-a[0]),z=a[1]+t*(b[1]-a[1]);min=Math.min(min,A.height(x,z));max=Math.max(max,A.height(x,z));assert(A.height(x,z)>.75&&A.radius(x,z)<48);}
+}
+
+for(const hz of [20,30,60,120])for(const hero of [0,1])for(const sprint of [false,true]){
+ const g=new Game();g.hero=hero;
+ function steer(x,z){
+   g.run=sprint;
+   for(let i=0;i<30*hz;i++){let dx=x-g.x,dz=z-g.z,d=Math.hypot(dx,dz);if(d<.3&&!g.air){g.stickX=g.stickY=0;g.run=false;return;}g.stickX=dx/d;g.stickY=dz/d;g.update(1/hz);}
+   throw Error('blocked '+[x,z,g.x,g.z,g.hp,g.air]);
+ }
+ const road=[[-2.6,25.6],[-4,30.5],[-6.12,29.5],[-8.5,32.6],[-11.8,34.2],[-16,34.2],[-20,32.4],[-25,29],...A.coastTerraceTrail];
+ for(const p of road)steer(...p);assert.equal(g.hp,5);
+ assert(g.y>A.height(-26.65,29.3)+2.5);
+ for(const p of A.coastTerraceTrail.slice().reverse())steer(...p);
+ for(const p of [[-25,29],[-20,32.4],[-16,34.2],[-11.8,34.2],[-8.5,32.6],[-6.12,29.5],[-4,30.5],[-2.6,25.6],[0,20]])steer(...p);
+ assert.equal(g.hp,5);
+
+}
+
+console.log('PASS: actual two-level west terrace access and return, both heroes four rates walk and sprint, unchanged old route/collectibles, finite low-cost decor and genuine rock collision');
+
+}
+// LEIA FOLLOW-UP: a genuinely optional northern patrol, two persistent
+// encounter goals in either order, explicit return and separate reward.
+{
+ const {NORTH_WATCH,NORTH_SENTRY,NORTH_TRIAL,NORTH_ALL,northObjectiveMask,validateNorthQuest}=require(process.argv[2]+'/northern-watch.js');
+ const {LEIA}=require(process.argv[2]+'/observation.js');
+ const {sentryArena,observationPosts,enemySpawns,height}=require(process.argv[2]+'/island.js');
+ const {COMBAT_TRIAL}=require(process.argv[2]+'/combat-trial.js');
+ const {encodeProgress,decodeProgress,freshCurrency,dropSpiritCoin}=require(process.argv[2]+'/currency.js');
+ const {journalEntries,trackedSide}=require(process.argv[2]+'/journal.js');
+ const {explorationMarkers,defaultMapFilters}=require(process.argv[2]+'/exploration-map.js');
+ const {enemyMarkerSnapshot}=require(process.argv[2]+'/minimap.js');
+ const sid=enemySpawns.findIndex(([x,z])=>x===sentryArena.x&&z===sentryArena.z);
+ const saved=g=>encodeProgress({keeper:g.keeperQuest,currency:g.currency,main:{complete:g.mainComplete,crystals:g.mainCrystals},station:g.stationActive,mechanic:g.mechanicQuest,collected:g.collected,puzzle:g.puzzleMask,trial:g.trialCompleted,observation:{stage:g.observationQuest,mask:g.observationMask},combatTrial:g.combatTrialCompleted,northQuest:g.northQuest});
+ const marker=(g,id)=>explorationMarkers({...g,northQuest:g.northQuest,northMask:g.northMask,combatTrialActive:g.combatTrialActive,...enemyMarkerSnapshot(g.enemies)},defaultMapFilters()).find(m=>m.id===id);
+ const journal=g=>journalEntries({...g,mainCount:g.mainCount,northMask:g.northMask}).find(e=>e.id==='north-watch');
+ const spawnRoute=[[0,0],[0,-14]];
+ const sentinelRoute=[...spawnRoute,[0,-25],[-2,-30.8]];
+ const challengeRoute=[...spawnRoute,[7,-14],[7,-21],[12,-21],[COMBAT_TRIAL.startX,COMBAT_TRIAL.startZ]];
+ const returnRoute=[[0,-14],[0,20],[-2.6,25.6],[LEIA.x,LEIA.z]];
+ const guardToHub=[[0,-25],...returnRoute];
+ const trialToHub=[[12,-21],[7,-21],[7,-14],...returnRoute];
+ for(const dt of [.05,1/30,1/60,1/120]){
+  const wait=(g,condition,limit=15)=>{for(let i=0;i<Math.ceil(limit/dt)&&!condition();i++)g.update(dt);assert(condition(),'condition reached at '+1/dt+' fps')};
+  const delay=(g,t)=>{for(let i=0;i<Math.ceil(t/dt);i++)g.update(dt);};
+  const move=(g,x,z,run=true)=>{
+   wait(g,()=>{
+    const dx=x-g.x,dz=z-g.z,d=Math.hypot(dx,dz);if(d<=.27)return true;
+    g.stickX=dx/d;g.stickY=dz/d;g.run=run&&d>1;return false;
+   },30);g.stickX=g.stickY=0;g.run=false;
+  };
+  const walk=(g,points,run=true)=>{for(const [x,z] of points)move(g,x,z,run);};
+  const settle=g=>delay(g,.5);
+  const observation=(g,hero)=>{
+   walk(g,[[-2.6,25.6],[LEIA.x,LEIA.z]],hero===1);settle(g);
+   assert(g.canTalkObservation&&!g.canTalkNorth&&!g.northAvailable&&!journal(g));
+   assert(g.talkObservation());walk(g,[[-6.12,29.5],[-8.5,32.6],[-12.5,33.3],[-15,29]],hero===1);settle(g);
+   if(hero===1){move(g,observationPosts[1].x,observationPosts[1].z,true);settle(g);}
+   const first=hero===1?1:0;assert(g.observeWindPost());assert.equal(g.observationMask,1<<first);
+   const p=observationPosts[1-first];move(g,p.x,p.z,hero===1);settle(g);assert(g.observeWindPost());
+   if(hero===0)walk(g,[[-20,32.4],[-16,34.2]],false);
+   walk(g,[[-11.8,34.2],[-8.5,32.6],[-6.12,29.5],[LEIA.x,LEIA.z]],hero===1);settle(g);
+   assert(g.talkObservation()&&g.northAvailable&&!g.talkObservation());
+  };
+  const guard=g=>{
+   walk(g,sentinelRoute);settle(g);
+   const e=g.enemies[sid];assert(e.hp===3&&e.kind==='sentry');
+   const startDefeated=g.defeated;
+   g.skill();wait(g,()=>e.hp<3,4);wait(g,()=>g.skillLeft<=0,3);
+   g.face=Math.atan2(e.x-g.x,e.z-g.z);
+   for(let i=0;i<Math.ceil(8/dt)&&e.hp>0;i++){if(i%Math.max(1,Math.floor(.22/dt))===0)g.attack();g.update(dt);}
+   assert.equal(e.hp,0);assert.equal(g.defeated,startDefeated+1);assert(g.currency.spirits[sid]);assert(g.northMask&NORTH_SENTRY);
+   wait(g,()=>g.attackLeft<=0&&g.skillLeft<=0,4);
+  };
+  const challenge=g=>{
+   walk(g,challengeRoute);settle(g);wait(g,()=>g.canStartCombatTrial,4);
+   const coins=g.coins,oldKills=g.defeated;assert(g.startCombatTrial());
+   let sawTwo=false;
+   for(let i=0;i<Math.ceil(25/dt)&&g.combatTrialActive;i++){
+    sawTwo||=g.combatTrialStage===2;
+    if(!g.combatTrialIntermission&&g.combatTrialRemaining>0){
+     if(g.combatTrialStage===2&&g.charge===3&&g.ultimateLeft<=0&&g.attackLeft<=0&&g.skillLeft<=0)g.ultimate();
+     else if(g.ultimateLeft<=0&&g.skillLeft<=0&&i%Math.max(1,Math.floor(.22/dt))===0)g.attack();
+    }
+    g.update(dt);
+   }
+   assert(sawTwo&&g.combatTrialStatus==='won'&&g.combatTrialCompleted);assert.equal(g.coins,coins+COMBAT_TRIAL.reward);
+   assert.equal(g.defeated,oldKills);assert(g.northMask&NORTH_TRIAL);
+   wait(g,()=>g.ultimateLeft<=0&&g.attackLeft<=0,8);
+  };
+  for(const hero of [0,1]){
+   let g=new Game();g.hero=hero;
+   observation(g,hero);
+   assert.equal(journal(g).status,'Не принято');assert.equal(marker(g,'observer').state,'ready');assert.equal(marker(g,'spirit-'+sid).state,'open');assert.equal(marker(g,'combat-trial-start').state,'open');
+   const before=g.coins;g.paused=true;assert(!g.talkNorth());g.paused=false;
+   assert(g.talkNorth());assert.equal(g.northQuest,'seeking');assert.equal(g.northMask,0);assert.equal(g.coins,before);assert(!g.talkNorth());
+   assert.equal(marker(g,'spirit-'+sid).state,'ready');assert.equal(marker(g,'combat-trial-start').state,'ready');
+   assert(trackedSide('observation','observation',g.northQuest));assert(!trackedSide('observation','observation',g.observationQuest));
+   walk(g,[[-2.6,25.6],[0,20]]);
+   if(hero===0)guard(g);else challenge(g);
+   assert.equal(g.northQuest,'seeking');assert.equal(g.northMask,hero===0?NORTH_SENTRY:NORTH_TRIAL);
+   assert.equal(journal(g).status,'В процессе · 1/2');assert(!g.talkNorth());
+   const raw=saved(g),coins=g.coins,mask=g.northMask;g=new Game();g.hero=hero;g.restoreProgress(decodeProgress(raw));
+   assert.equal(g.northQuest,'seeking');assert.equal(g.northMask,mask);assert.equal(g.coins,coins);
+   if(hero===0){assert.equal(marker(g,'spirit-'+sid).state,'open');challenge(g);walk(g,trialToHub);}
+   else{assert.equal(marker(g,'combat-trial-start').state,'done');guard(g);walk(g,guardToHub);}
+   settle(g);assert(g.northAvailable&&g.canTalkNorth&&g.hp>0);
+   assert.equal(g.northQuest,'return');assert.equal(g.northMask,NORTH_ALL);assert.equal(journal(g).status,'Можно сдать · 2/2');
+   assert.equal(marker(g,'observer').state,'ready');
+   const payout=g.coins;assert(g.talkNorth());assert.equal(g.northQuest,'complete');assert.equal(g.coins,payout+NORTH_WATCH.reward);assert(!g.talkNorth());
+   assert(journal(g).done&&!journal(g).hint);assert(!trackedSide('auto','observation',g.northQuest));assert.equal(marker(g,'observer').state,'done');
+   const loaded=new Game();loaded.restoreProgress(decodeProgress(saved(g)));assert.equal(loaded.northQuest,'complete');assert.equal(loaded.coins,g.coins);loaded.respawn();assert.equal(loaded.coins,g.coins);assert.equal(loaded.northQuest,'complete');
+  }
+ }
+ // Existing achievements in a v9 save are credited, but accepting and
+ // collecting remain two distinct interactions. No migration adds coins.
+ const currency=dropSpiritCoin(freshCurrency(),sid,...enemySpawns[sid]);
+ assert.equal(northObjectiveMask(currency,true),NORTH_ALL);
+ const prior=decodeProgress(encodeProgress({keeper:'offered',currency,observation:{stage:'complete',mask:3},combatTrial:true}));
+ assert.equal(prior.northQuest,undefined);
+ const legacy=new Game();legacy.restoreProgress(prior);const total=legacy.coins;
+ legacy.x=LEIA.x;legacy.z=LEIA.z;legacy.y=height(LEIA.x,LEIA.z);
+ assert(legacy.talkNorth());assert.equal(legacy.northQuest,'return');assert.equal(legacy.coins,total);assert(legacy.talkNorth());assert.equal(legacy.coins,total+NORTH_WATCH.reward);assert(!legacy.talkNorth());
+ assert.equal(validateNorthQuest('complete',false,NORTH_ALL),'offered');assert.equal(validateNorthQuest('complete',true,NORTH_SENTRY),'seeking');
+ const corrupt=decodeProgress(JSON.stringify({v:9,keeper:'offered',currency:freshCurrency(),observation:{stage:'complete',mask:3},combatTrial:false,northQuest:'complete'}));
+ const invalid=new Game();invalid.restoreProgress(corrupt);assert.equal(invalid.northQuest,'seeking');assert.equal(invalid.coins,LEIA.reward);
+}
+console.log('PASS: live Leia observations then northern watch from spawn, both orders/heroes and four frame rates, actual sentry/combat trial, partial/reward reload, explicit one-time +12, old achievements credited, invalid save guards, journal/map tracking');
+{
+const dir=process.argv[2];const A=require(dir+'/island.js'),S=require(dir+'/scenery.js'),{Game}=require(dir+'/play.js'),{coinPositions}=require(dir+'/currency.js'),assert=require('node:assert/strict');
+const L=A.northArchLookout;
+for(const p of [...A.crystalPositions,...coinPositions,...A.observationPosts,A.coastTerraceLookout,A.coastWindow,A.hubPlaza,A.mainShrine,A.skyIslet,A.millLift,A.ridgeLanding,A.travelIslet,A.oceanIslet]){
+ for(const [x,z,r] of A.northArchObstacles)assert(Math.hypot(x-p.x,z-p.z)>r+1);
+}
+for(const [x,z] of A.northArchTrail)for(const [X,Z,r] of A.obstacles)assert(Math.hypot(x-X,z-Z)>r+.32);
+for(const [x,z,r] of A.northArchObstacles){
+ const g=new Game();g.enemies=[];g.x=x+r+.85;g.z=z;g.y=A.height(g.x,g.z);
+ for(let i=0;i<20;i++)g.move(-Math.PI/2,4.2,.05);
+ assert(Math.hypot(g.x-x,g.z-z)>r+.319,'visible masonry has physical collision');
+}
+const m=S.northArchScenery().finish();assert(m.length>0&&m.length<50000&&m.every(Number.isFinite));
+let min=Infinity,max=0;
+for(let i=1;i<A.northArchTrail.length;i++){
+ const a=A.northArchTrail[i-1],b=A.northArchTrail[i];
+ for(let j=0;j<=16;j++){let t=j/16,x=a[0]+t*(b[0]-a[0]),z=a[1]+t*(b[1]-a[1]);min=Math.min(min,A.height(x,z));max=Math.max(max,A.height(x,z));assert(A.height(x,z)>.75&&A.radius(x,z)<48);for(const [X,Z,r] of A.obstacles)assert(Math.hypot(x-X,z-Z)>r+.32);}
+}
+
+for(const hz of [20,30,60,120])for(const hero of [0,1])for(const sprint of [false,true]){
+ const g=new Game();g.hero=hero;
+ function steer(x,z){
+   g.run=sprint;
+   for(let i=0;i<30*hz;i++){let dx=x-g.x,dz=z-g.z,d=Math.hypot(dx,dz);if(d<.3&&!g.air){g.stickX=g.stickY=0;g.run=false;return;}g.stickX=dx/d;g.stickY=dz/d;g.update(1/hz);}
+   throw Error('blocked '+[x,z,g.x,g.z,g.hp,g.air]);
+ }
+ const road=[[0,16],[0,8],[0,0],[0,-5],[0,-15],[-5,-16],[-8,-19],[-13,-22],[-17,-22],[-19,-20],[-21,-18],...A.northArchTrail];
+ for(const p of road)steer(...p);assert.equal(g.hp,5);
+ assert(Math.hypot(g.x-L.x,g.z-L.z)<.35);
+ for(const p of road.slice().reverse())steer(...p);steer(0,20);
+ assert.equal(g.hp,5);
+
+}
+
+console.log('PASS: actual north-west wind-road arch and coastal approach/return, both heroes four rates walk and sprint, unchanged previous marks, genuine masonry post collision and finite decor');
+}
+// OPTIONAL WESTERN WIND CACHE: a repeatable environmental updraft and
+// one hidden aerial reward, collected only by using the glider.
+{
+ const {WIND_CACHE_START:S,WIND_CACHE_LIFT:L,WIND_CACHE_RING:R,WIND_CACHE_SECONDS,WIND_CACHE_REWARD,windCacheStartNearby,windCacheRingOccupied,validateWindCache,windCacheMarkerMesh,windCacheRingMesh}=require(process.argv[2]+'/wind-cache.js');
+ const {coastTerraceTrail,coastTerraceLookout,obstacles,platforms,height,radius}=require(process.argv[2]+'/island.js');
+ const {encodeProgress,decodeProgress,freshCurrency}=require(process.argv[2]+'/currency.js');
+ const {explorationMarkers,defaultMapFilters}=require(process.argv[2]+'/exploration-map.js');
+ const {enemyMarkerSnapshot}=require(process.argv[2]+'/minimap.js');
+ const marker=(g,id)=>explorationMarkers({...g,windCacheActive:g.windCacheActive,...enemyMarkerSnapshot(g.enemies)},defaultMapFilters()).find(m=>m.id===id);
+ assert.deepEqual([S.x,S.z],[coastTerraceLookout.x,coastTerraceLookout.z]);
+ assert(height(S.x,S.z)>.75&&radius(S.x,S.z)<48&&radius(R.x,R.z)<48);
+ assert(R.y-height(R.x,R.z)>5,'ordinary ground jump cannot reach the ring');
+ assert(obstacles.every(([a,b,r])=>Math.hypot(S.x-a,S.z-b)>r+L.r+.2));
+ assert(platforms.every(p=>Math.hypot(R.x-p.x,R.z-p.z)>p.r+R.r));
+ for(const m of [windCacheMarkerMesh(),windCacheRingMesh()])assert(m.finish().length>0&&m.finish().length<15000&&m.finish().every(Number.isFinite));
+ const old=decodeProgress(encodeProgress({keeper:'offered',currency:freshCurrency(),observation:{stage:'offered',mask:0},combatTrial:false}));
+ assert.equal(old.windCache,undefined);assert.equal(validateWindCache('bad'),'hidden');
+ const makeSave=g=>encodeProgress({keeper:g.keeperQuest,currency:g.currency,main:{complete:g.mainComplete,crystals:g.mainCrystals},station:g.stationActive,mechanic:g.mechanicQuest,collected:g.collected,puzzle:g.puzzleMask,trial:g.trialCompleted,observation:{stage:g.observationQuest,mask:g.observationMask},combatTrial:g.combatTrialCompleted,northQuest:g.northQuest,windCache:g.windCacheProgress});
+ const route=[[-2.6,25.6],[-4,30.5],[-6.12,29.5],[-8.5,32.6],[-11.8,34.2],[-16,34.2],[-20,32.4],[-25,29],...coastTerraceTrail];
+ for(const dt of [.05,1/30,1/60,1/120]){
+  const wait=(g,condition,limit=15)=>{for(let i=0;i<Math.ceil(limit/dt)&&!condition();i++)g.update(dt);assert(condition(),'condition reached at '+1/dt+' fps')};
+  const delay=(g,t)=>{for(let i=0;i<Math.ceil(t/dt);i++)g.update(dt);};
+  const move=(g,x,z,sprint=true)=>{wait(g,()=>{
+    const dx=x-g.x,dz=z-g.z,d=Math.hypot(dx,dz);if(d<=.27)return true;
+    g.stickX=dx/d;g.stickY=dz/d;g.run=sprint&&d>1;return false;
+  },30);g.stickX=g.stickY=0;g.run=false;};
+  const placeStart=g=>{g.x=S.x;g.z=S.z;g.y=height(g.x,g.z);g.air=false;g.vy=0;};
+  const fly=g=>{
+    wait(g,()=>g.y>=L.top-.08,3);assert(g.air&&g.inCurrent||g.y>=L.top);
+    const previous=g.stamina;g.jumpHeld=true;
+    wait(g,()=>{
+      if(g.windCacheProgress==='complete'&&g.windCacheRewardedNow)return true;
+      const dx=R.x-g.x,dz=R.z-g.z,d=Math.hypot(dx,dz);if(d>.27){g.stickX=dx/d;g.stickY=dz/d;}else g.stickX=g.stickY=0;
+      return false;
+    },5);
+    assert(g.air&&g.gliding&&g.stamina<previous&&windCacheRingOccupied(g.x,g.y,g.z));
+    g.jumpHeld=false;g.stickX=g.stickY=0;
+  };
+  for(const hero of [0,1]){
+    const g=new Game();g.hero=hero;
+    assert.equal(g.windCacheProgress,'hidden');assert(!g.startWindCache()&&!marker(g,'wind-cache-start')&&!marker(g,'wind-cache-target'));
+    for(const [x,z] of route)move(g,x,z,hero===1);delay(g,.5);
+    assert(g.hp===5&&g.windCacheNear&&g.canStartWindCache&&g.windCacheProgress==='hidden','reachable lookout; no automatic reveal');
+    const before=g.coins;
+    g.paused=true;assert(!g.startWindCache());g.paused=false;
+    assert(g.startWindCache());assert(!g.startWindCache());assert(g.windCacheActive&&g.windCacheProgress==='discovered');
+    assert.equal(g.windCacheRemaining,WIND_CACHE_SECONDS);assert.equal(marker(g,'wind-cache-start').state,'ready');assert(marker(g,'wind-cache-target'));
+    g.paused=true;const rest=g.windCacheRemaining;delay(g,.5);assert.equal(g.windCacheRemaining,rest);g.paused=false;
+    // Loading after discovery preserves exploration state, not the live
+    // wind or any coins that have not actually been reached.
+    const loaded=new Game();loaded.restoreProgress(decodeProgress(makeSave(g)));
+    assert.equal(loaded.windCacheProgress,'discovered');assert(!loaded.windCacheActive&&!marker(loaded,'wind-cache-target'));assert.equal(marker(loaded,'wind-cache-start').state,'open');assert.equal(loaded.coins,before);
+    fly(g);assert.equal(g.windCacheProgress,'complete');assert.equal(g.coins,before+WIND_CACHE_REWARD);assert.equal(marker(g,'wind-cache-start').state,'done');assert(!marker(g,'wind-cache-target'));
+    const restored=new Game();restored.restoreProgress(decodeProgress(makeSave(g)));assert.equal(restored.windCacheProgress,'complete');assert.equal(restored.coins,before+WIND_CACHE_REWARD);assert(!restored.windCacheActive&&!restored.windCacheRewardedNow);
+    // Air pocket remains useful after the secret is collected but never
+    // pays a second reward, even with repeated glide traversal.
+    placeStart(restored);assert(restored.startWindCache());wait(restored,()=>restored.y>=L.top-.08,3);
+    restored.jumpHeld=true;for(let i=0;i<Math.ceil(3/dt);i++){
+      const dx=R.x-restored.x,dz=R.z-restored.z,d=Math.hypot(dx,dz);if(d>.27){restored.stickX=dx/d;restored.stickY=dz/d;}else restored.stickX=restored.stickY=0;
+      restored.update(dt);
+    }
+    assert.equal(restored.coins,before+WIND_CACHE_REWARD);assert(!restored.windCacheRewardedNow);
+    restored.respawn();assert.equal(restored.windCacheProgress,'complete');assert.equal(restored.coins,before+WIND_CACHE_REWARD);assert(!restored.windCacheActive);
+  }
+  // Standing at or above the target with no active wind never unlocks it.
+  const early=new Game();early.x=R.x;early.z=R.z;early.y=R.y-.9;early.air=true;early.jumpHeld=true;early.update(dt);
+  assert.equal(early.windCacheProgress,'hidden');assert.equal(early.coins,0);
+  // A dash or a fall through the target without deploying the sail is
+  // not a successful cache pickup even after the player called the wind.
+  const bad=new Game();placeStart(bad);assert(bad.startWindCache());bad.x=R.x;bad.z=R.z;bad.y=R.y-.9;bad.air=true;bad.vy=-1;bad.jumpHeld=false;bad.update(dt);
+  assert(windCacheRingOccupied(bad.x,bad.y,bad.z)&&!bad.gliding);assert.equal(bad.windCacheProgress,'discovered');assert.equal(bad.coins,0);
+  delay(bad,WIND_CACHE_SECONDS+1);assert(!bad.windCacheActive&&!marker(bad,'wind-cache-target'));assert.equal(bad.coins,0);
+  bad.respawn();assert.equal(bad.windCacheProgress,'discovered');assert(!bad.windCacheActive);
+  // Local slope-aware base: a valid activation near the edge must lift,
+  // rather than wasting the wind interval below an invisible flat floor.
+  for(const a of [0,Math.PI/2,Math.PI,Math.PI*1.5]){
+    const edge=new Game();edge.x=S.x+Math.cos(a)*1.25;edge.z=S.z+Math.sin(a)*1.25;edge.y=height(edge.x,edge.z);
+    assert(windCacheStartNearby(edge.x,edge.y,edge.z));assert(edge.startWindCache());delay(edge,.25);assert(edge.air&&edge.inCurrent&&edge.vy>0);
+  }
+ }
+}
+console.log('PASS: actual walk from spawn to western lookout, explicit temporary wind current, four input rates/both heroes glider-only aerial catch and stamina, one-time +6/reload/replay, slope-aware launch, inactive/non-glide guards, expiry/death/pause, hidden/discovered map markers and finite meshes');
+{
+ const {plungeStreakBeat,plungeColumn}=require(process.argv[2]+'/dive.js');const {Mesh}=require(process.argv[2]+'/mesh.js');
+ for(let k=0;k<6;k++) {
+  assert.equal(plungeStreakBeat(0,k).power,0);assert.equal(plungeStreakBeat(.49,k).power,0);
+  let old=plungeStreakBeat(0,k).head;
+  for(let i=1;i<=490;i++){const e=plungeStreakBeat(i/1000,k);assert(Object.values(e).every(Number.isFinite));assert(e.head>=old-1e-8&&e.power>=0&&e.power<=1&&e.length>0&&e.length<e.head+1);old=e.head;}
+ }
+ for(const angle of [0,1.3,3.8,5.6])for(const elevated of [0,6])for(let i=0;i<86;i++){
+  const e={id:881,kind:'plunge',time:0,x:3,z:8,y:require(process.argv[2]+'/island.js').height(3,8)+elevated,angle,combo:1};const m=new Mesh();plungeColumn(m,e,i/100);assert(m.finish().every(Number.isFinite)&&m.finish().length<200000);
+ }
+ console.log('PASS: independently travelling tapered plunge wakes, monotonic speed, finite grounded/elevated geometry and clean expiry');
+}
+{
+ const {ISLET_VANES,ISLET_VANES_SOLVED,ISLET_VANES_REWARD,validateVanes,vaneHeading,vaneAligned,rotateVane,vaneStandMesh,vaneArrowMesh}=require(process.argv[2]+'/islet-vanes.js');
+ const {hubTravelGate:h,isletTravelGate:e,travelCrystal:c,travelIsletDry,obstacles,crystalPositions}=require(process.argv[2]+'/island.js');
+ const {MAIN_CRYSTALS}=require(process.argv[2]+'/objective.js');
+ const {encodeProgress,decodeProgress,freshCurrency}=require(process.argv[2]+'/currency.js');
+ const {explorationMarkers,defaultMapFilters}=require(process.argv[2]+'/exploration-map.js');
+ const saved=g=>encodeProgress({keeper:g.keeperQuest,currency:g.currency,main:{complete:g.mainComplete,crystals:g.mainCrystals},collected:g.collected,isletVanes:g.isletVanes});
+ const [c0,c1,c3]=MAIN_CRYSTALS.map(i=>crystalPositions[i]);
+ const wait=(g,dt,n)=>{for(let i=0;i<Math.ceil(n/dt);i++)g.update(dt);};
+ const steer=(g,x,z,dt,run=true)=>{g.run=run;for(let i=0;i<Math.ceil(20/dt);i++){
+  const d=Math.hypot(x-g.x,z-g.z);if(d<.3&&!g.air)break;g.stickX=(x-g.x)/d;g.stickY=(z-g.z)/d;g.update(dt);
+ }g.stickX=g.stickY=0;g.run=false;};
+ const gateRoute=[[0,-15],[0,-5],[8,0],[8,12],[5,18],[0,22],[-2.6,25.6],[h.x,h.z]];
+ const travelFromSpawn=g=>{for(const [x,z] of [[0,20],[-2.6,25.6],[h.x,h.z]])steer(g,x,z,1/60);assert(g.canTravel&&g.travel());};
+ for(const [i,p] of ISLET_VANES.entries()){assert(travelIsletDry(p.x,p.z));assert(Math.hypot(p.x-e.x,p.z-e.z)>e.r+1.58);assert(Math.hypot(p.x-c.x,p.z-c.z)>1.58);assert(!obstacles.some(([x,z,r])=>Math.hypot(x-p.x,z-p.z)<r+.4));assert.equal(vaneHeading(0,i),0);}
+ for(const raw of [null,undefined,'13',-1,16,NaN,Infinity,1.1])assert.equal(validateVanes(raw,true),0);
+ assert.equal(validateVanes(13,false),0);
+ for(const hz of [20,30,60,120])for(const hero of [0,1]){
+  const dt=1/hz,g=new Game();g.hero=hero;
+  for(const [x,z] of [[0,20],[c0.x,17],[c0.x,c0.z],[6,10],[0,10],[c1.x,c1.z],[0,7],[7,7],[13,8],[c3.x,c3.z],[12,6],[8,0],[0,-5],[0,-15],[0,-18.5]])steer(g,x,z,dt);
+  assert(g.mainCount===3&&g.hp===5&&g.finishMain());
+  for(const [x,z] of gateRoute)steer(g,x,z,dt);assert(g.canTravel&&g.travel());
+  const coins=g.coins, west=ISLET_VANES[0],east=ISLET_VANES[1];
+  steer(g,west.x,west.z,dt,false);wait(g,dt,.12);assert(g.isletVaneNear===0&&g.canTurnVane);g.paused=true;assert(!g.turnVane());g.paused=false;
+  g.jump();assert(!g.turnVane());wait(g,dt,1.5);assert(g.canTurnVane&&g.turnVane()&&g.isletVanes===1&&g.coins===coins);
+  // A partial save is valid and does not create reward.
+  const part=safe();part.restoreProgress(decodeProgress(saved(g)));assert(part.isletVanes===1&&part.coins===coins);travelFromSpawn(part);assert(part.travelZone==='islet');
+  steer(g,east.x,east.z,dt,false);assert(g.isletVaneNear===1&&g.turnVane()&&g.isletVanes===5&&g.coins===coins);
+  assert(g.turnVane()&&g.isletVanes===9&&g.turnVane()&&g.isletVanes===13&&g.coins===coins+ISLET_VANES_REWARD);assert(!g.turnVane());
+  steer(g,c.x,c.z,dt,false);wait(g,dt,.4);assert(g.collected&(1<<22));
+  steer(g,e.x,e.z,dt,false);wait(g,dt,.4);assert(g.canTravel&&g.travel());assert(g.coins===coins+5);
+  const loaded=safe();loaded.restoreProgress(decodeProgress(saved(g)));assert(loaded.isletVanes===ISLET_VANES_SOLVED&&loaded.coins===coins+5&&loaded.collected===g.collected);
+  const markers=explorationMarkers({...loaded,face:0,stationActive:loaded.stationActive,enemyMarkers:[]},defaultMapFilters()).filter(m=>m.id.startsWith('islet-vane-'));assert.equal(markers.length,2);assert(markers.every(m=>m.state==='done'));
+  travelFromSpawn(loaded);steer(loaded,west.x,west.z,dt,false);assert(!loaded.turnVane()&&loaded.coins===coins+5);
+ }
+ const locked=safe();locked.restoreProgress(decodeProgress(JSON.stringify({v:9,keeper:'offered',currency:freshCurrency(),main:{complete:false,crystals:0},isletVanes:13})));assert.equal(locked.isletVanes,0);assert.equal(locked.coins,0);assert(!explorationMarkers({...locked,face:0,enemyMarkers:[]},defaultMapFilters()).some(m=>m.id.startsWith('islet-vane-')));
+ assert.equal(rotateVane(13,0),13);assert(vaneAligned(13,0)&&vaneAligned(13,1));assert.equal(rotateVane(0,2),0);
+ for(const mesh of [vaneStandMesh(),vaneArrowMesh(false),vaneArrowMesh(true)])assert(mesh.finish().every(Number.isFinite));
+ console.log('PASS: actual main unlock, portal, both vane inputs, guards, 5 once, partial and solved save/reload, legacy, gates, map at four rates both heroes');
+}
+{
+ const {waypointEligible,waypointLabel,waypointMarkers,waypointGuidance}=require(process.argv[2]+'/waypoint.js');
+ const {enemySpawns,hubTravelGate,isletTravelGate,crystalPositions,travelCrystal,mossGrotto}=require(process.argv[2]+'/island.js');
+ const {MAIN_MASK}=require(process.argv[2]+'/objective.js');
+ const {travelCrystalIndex}=require(process.argv[2]+'/travel.js');
+ const view=g=>({x:g.x,z:g.z,yaw:g.yaw,face:g.face,travelZone:g.travelZone,collected:g.collected,mainComplete:g.mainComplete,keeperQuest:g.keeperQuest,mechanicQuest:g.mechanicQuest,stationActive:g.stationActive,puzzleMask:g.puzzleMask,trialActive:g.trialActive,trialNext:g.trialNext,trialCompleted:g.trialCompleted,observationQuest:g.observationQuest,observationMask:g.observationMask,northQuest:g.northQuest,northMask:g.northMask,isletVanes:g.isletVanes,windCacheProgress:g.windCacheProgress,windCacheActive:g.windCacheActive,enemyMarkers:g.enemies.map((e,id)=>({id,x:e.x,z:e.z,kind:e.kind})).filter(e=>g.enemies[e.id].hp>0)});
+ const g=new Game(),s=view(g),secret='crystal-'+crystalPositions.indexOf(mossGrotto),travel='crystal-'+travelCrystalIndex;
+ assert.equal(waypointGuidance(s,null),null);assert.equal(waypointGuidance(s,secret),null);
+ assert.equal(waypointGuidance(s,'wind-cache-start'),null);assert.equal(waypointGuidance(s,'wind-cache-target'),null);
+ assert.equal(waypointGuidance(s,travel),null);assert.equal(waypointGuidance(s,'hub-travel'),null);assert.equal(waypointGuidance(s,'shrine'),null);
+ assert(waypointGuidance(s,'keeper'),'offered NPC is reachable');
+ assert(!waypointGuidance({...s,enemyMarkers:[{id:enemySpawns.length,x:1,z:2}]},'spirit-'+enemySpawns.length),'temporary trial ids not valid targets');
+ assert.equal(waypointGuidance({...s,collected:1},'crystal-0'),null);
+ const marker=waypointMarkers(s).find(m=>m.id==='crystal-0');
+ assert(waypointEligible(marker)&&waypointLabel(marker).includes('кристалл'));
+ // Cardinal and camera-relative headings: W follows +sin(yaw),-cos(yaw).
+ const north={...s,x:marker.x,z:marker.z+10,yaw:0};
+ assert.equal(waypointGuidance(north,marker.id).angle,0);assert.equal(waypointGuidance(north,marker.id).distance,10);
+ assert.equal(waypointGuidance({...north,yaw:Math.PI/2},marker.id).angle,-90);
+ assert.equal(waypointGuidance({...north,x:marker.x-10,z:marker.z,yaw:Math.PI/2},marker.id).angle,0);
+ const unlocked={...s,mainComplete:true,collected:MAIN_MASK};
+ let nav=waypointGuidance(unlocked,travel);assert(nav.throughGate);assert.equal(nav.distance,Math.round(Math.hypot(s.x-hubTravelGate.x,s.z-hubTravelGate.z)));
+ nav=waypointGuidance({...unlocked,travelZone:'islet',x:0,z:59.7},travel);assert(!nav.throughGate);assert.equal(nav.distance,Math.round(Math.hypot(travelCrystal.x,travelCrystal.z-59.7)));
+ nav=waypointGuidance({...unlocked,travelZone:'islet',x:0,z:63},'keeper');assert(nav.throughGate);assert.equal(nav.distance,Math.round(Math.hypot(isletTravelGate.x,isletTravelGate.z-63)));
+ assert.equal(waypointGuidance({...unlocked,isletVanes:13},'islet-vane-1'),null);
+ assert(waypointGuidance({...s,windCacheProgress:'discovered'},'wind-cache-start'));
+ assert(!waypointGuidance({...s,windCacheProgress:'discovered'},'wind-cache-target'));
+ assert(waypointGuidance({...s,windCacheProgress:'discovered',windCacheActive:true},'wind-cache-target'));
+ assert(!waypointGuidance({...s,windCacheProgress:'complete',windCacheActive:true},'wind-cache-target'));
+ assert(waypointGuidance({...s,x:marker.x,z:marker.z},marker.id).near);
+ assert.equal(waypointGuidance({...s,yaw:NaN},marker.id),null);
+ console.log('PASS: optional waypoint only revealed actionable markers, temporary enemy guard, completion/expiry, cross-zone current gate, camera-relative arrow and distances');
+}
+{
+ const {openingSigil}=require(process.argv[2]+'/effects.js'),{Mesh}=require(process.argv[2]+'/mesh.js');
+ for(const angle of [0,Math.PI/2,Math.PI,Math.PI*1.5])for(const age of [0,.10,.12,.19,.25,.32,.39,.45,.51,.52,.7]){
+  const m=new Mesh();openingSigil(m,age,[4,5,6],angle);const data=m.finish();assert(data.every(Number.isFinite));
+  if(age<=.10||age>=.52)assert.equal(data.length,0);
+  else{assert(data.length>0&&data.length/7<=1800);for(let i=0;i<data.length;i+=7)assert(Math.hypot(data[i]-4,data[i+1]-5,data[i+2]-6)<.8);}
+ }
+ console.log('PASS: spatially nested opening sigil stays in hand, bounded geometry and preserved lifetime across four headings');
+}
+{
+ const {sealGatherPose,WindGeometry}=require(process.argv[2]+'/effects.js');
+ const {height}=require(process.argv[2]+'/island.js');
+ for(let k=0;k<2;k++){
+  assert.equal(sealGatherPose(0,k).power,0);assert.equal(sealGatherPose(.65,k).power,0);
+  assert(sealGatherPose(.22,k).radius>sealGatherPose(.54,k).radius);
+  assert(sealGatherPose(.22,k).power>.75);
+  for(let i=0;i<1260;i++){
+   const b=sealGatherPose(i/1000,k);
+   assert(Object.values(b).every(Number.isFinite)&&b.radius>0&&b.power>=0&&b.power<=1&&b.sweep>=.25&&b.sweep<=1);
+  }
+ }
+ for(const angle of [0,1.57,3.14,4.71])for(const extra of [0,6]){
+  const e={id:182,kind:'skill',x:3,z:8,y:height(3,8)+extra,angle,time:2,combo:0};
+  const fx=new WindGeometry();
+  for(let i=0;i<128;i++){
+   const data=fx.build(e.time+i/100,[e]);assert(data.every(Number.isFinite));
+   assert(data.length<120000,'bounded pre-impact budget');
+   if(i>=125)assert.equal(data.length,0);
+  }
+ }
+ console.log('PASS: target-locked spherical seal gathers before contact, vanishes on time; finite bounded geometry on ground and elevated platforms');
+}
+{
+ const {LEDGE_JUMP_GRACE}=require(process.argv[2]+'/play.js');
+ const {GLIDE_SPEED,GLIDE_DRAIN}=require(process.argv[2]+'/glider.js');
+ const steer=(g,x,z,dt,run=false)=>{g.run=run;for(let i=0;i<Math.ceil(12/dt);i++){const d=Math.hypot(x-g.x,z-g.z);if(d<.17&&!g.air)break;g.stickX=(x-g.x)/d;g.stickY=(z-g.z)/d;g.update(dt);}g.stickX=g.stickY=0;g.run=false;};
+ const wait=(g,dt,n)=>{for(let i=0;i<Math.ceil(n/dt);i++)g.update(dt);};
+ function climb(heroid,dt){
+  const g=new Game();g.hero=heroid;steer(g,3,18.4,dt);
+  for(const p of platforms.slice(0,2)){
+   g.jump();g.stickY=-1;g.run=true;
+   for(let i=0;i<Math.ceil(3/dt);i++){
+    if(g.z<p.z+.17){g.stickY=0;g.run=false;}
+    g.update(dt);if(!g.air&&Math.abs(g.y-p.y)<.06&&Math.abs(g.z-p.z)<p.r)break;
+   }
+   assert(!g.air&&Math.abs(g.y-p.y)<.06&&g.hp===5,'actual reachable platform from live spawn');
+  }
+  g.stickX=g.stickY=0;g.run=false;return g;
+ }
+ function walkOff(g,dt){
+  const start=g.x;g.stickX=1;g.stickY=0;
+  for(let i=0;i<Math.ceil(2/dt)&&!g.air;i++)g.update(dt);
+  g.stickX=0;assert(g.air&&g.ledgeJumpReady&&g.x>start+1.5,'ordinary walk off raised platform');
+  return g;
+ }
+ assert.equal(LEDGE_JUMP_GRACE,.13);
+ for(const hz of [20,30,60,120])for(const hero of [0,1]){
+  const dt=1/hz,g=walkOff(climb(hero,dt),dt);
+  const oldY=g.y,oldJump=g.jumpAt;wait(g,dt,.05);
+  assert(g.air&&g.ledgeJumpReady&&g.vy<0);
+  g.jump();assert(g.air&&!g.ledgeJumpReady&&g.vy===8.8&&g.jumpAt>oldJump);const at=g.jumpAt;g.jump();assert.equal(g.jumpAt,at);
+  g.update(dt);assert(g.y>oldY,'actual grace jump rises above original lip');
+  // Descending ordinary jump provides explicit glider affordance, without
+  // automatically deploying or spending the shared stamina.
+  for(let i=0;i<Math.ceil(1/dt)&&!g.gliderReady;i++)g.update(dt);
+  assert(g.gliderReady&&!g.gliding&&g.stamina===100);
+  g.jumpHeld=true;g.update(dt);assert(g.gliding&&!g.gliderReady&&Math.abs(g.stamina-(100-GLIDE_DRAIN*dt))<1e-6);
+  g.stickX=1;const oldX=g.x;g.update(dt);assert(Math.abs(g.x-oldX-GLIDE_SPEED*dt)<.01,'held glide speed');
+  const st=g.stamina,x=g.x;g.jumpHeld=false;g.update(dt);assert(!g.gliding&&g.gliderReady&&g.stamina===st&&Math.abs(g.x-x-5.25*dt)<.02,'release has no stale glider speed');
+  g.switchHero();assert.equal(g.stamina,st);
+  g.jumpHeld=true;g.update(dt);assert(g.gliding&&g.stamina<st);
+  // Expired grace cannot become an aerial second jump. Unheld glide hint
+  // is present only while actually falling high enough.
+  const e=walkOff(climb(hero,dt),dt);wait(e,dt,.18);assert(e.air&&!e.ledgeJumpReady);
+  const t=e.jumpAt,vy=e.vy;e.jump();assert(e.jumpAt===t&&e.vy===vy);
+  const paused=walkOff(climb(hero,dt),dt);paused.clear();paused.paused=true;assert(!paused.ledgeJumpReady);paused.paused=false;assert(!paused.ledgeJumpReady);
+  const action=walkOff(climb(hero,dt),dt);action.dash();assert(!action.ledgeJumpReady&&action.dashUsed);
+  action.jump();assert(!action.ledgeJumpReady&&action.vy<8.8);
+  const attacked=walkOff(climb(hero,dt),dt);attacked.attack();assert(!attacked.ledgeJumpReady&&!!(attacked.plungeActive||attacked.attackLeft>0));const attackedAt=attacked.jumpAt;attacked.jump();assert(attacked.jumpAt===attackedAt);
+  const dashed=climb(hero,dt);dashed.stickX=1;dashed.dash();for(let i=0;i<Math.ceil(.30/dt)&&!dashed.air;i++)dashed.update(dt);assert(dashed.air&&!dashed.ledgeJumpReady);
+  const a=climb(hero,dt);a.jump();assert(!a.ledgeJumpReady);const first=a.jumpAt;a.jump();assert.equal(a.jumpAt,first);
+  const w=walkOff(climb(hero,dt),dt);w.respawn();assert(!w.air&&!w.ledgeJumpReady&&w.stamina===100);
+ }
+ console.log('PASS: real raised ledge from spawn, single short late jump, expiration, held/released/redeployed glider, shared stamina and no air/dash/pause/reset chain at 20/30/60/120 both heroes');
+}
+{
+ const {CAMERA_CENTER_SECONDS,DEFAULT_CAMERA_PITCH,cameraCenterAllowed,beginCameraCenter,advanceCameraCenter,dragCamera}=require(process.argv[2]+'/camera-input.js');
+ const close=(a,b)=>Math.abs(a-b)<1e-8,angular=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));
+ assert.equal(CAMERA_CENTER_SECONDS,.32);
+ assert(cameraCenterAllowed(false,null,0));
+ for(const case_ of [[true,null,0],[false,'combat',0],[false,'movement',0],[false,null,.12],[false,null,.081],[false,null,-1],[false,null,1],[false,null,NaN]])assert(!cameraCenterAllowed(...case_));
+ assert.equal(beginCameraCenter(0,DEFAULT_CAMERA_PITCH,Math.PI),null);
+ assert.equal(beginCameraCenter(NaN,0,1),null);
+ for(const hz of [20,30,60,120])for(const hero of [0,1])for(const [yaw,pitch,face] of [[6.22,.7,Math.PI],[.1,-.12,0],[.5,1.02,-1.7],[-8.3,.33,1.22]]){
+  const g=new Game();g.hero=hero;g.yaw=yaw;g.pitch=pitch;g.face=face;
+  assert(cameraCenterAllowed(g.paused,g.partyBlocked,g.direction().len));
+  let c=beginCameraCenter(g.yaw,g.pitch,g.face);assert(c&&Math.abs(c.toYaw-c.fromYaw)<=Math.PI);
+  const x=g.x,z=g.z,hp=g.hp,st=g.stamina,charge=g.charge,target=c.toYaw,start=c.fromYaw;
+  let previous=yaw,elapsed=0;
+  while(c){
+   const f=advanceCameraCenter(c,1/hz);c=f.next;g.yaw=f.yaw;g.pitch=f.pitch;elapsed+=1/hz;
+   assert(Math.abs(f.yaw-target)<=Math.abs(previous-target)+1e-8,'monotonic shortest arc');
+   assert(Math.abs(f.yaw-start)<=Math.PI+1e-8);
+   previous=f.yaw;g.update(1/hz);
+  }
+  assert(close(g.pitch,DEFAULT_CAMERA_PITCH)&&close(angular(g.yaw,Math.PI-face),0));
+  assert(elapsed>=CAMERA_CENTER_SECONDS-1e-8&&elapsed<CAMERA_CENTER_SECONDS+1/hz+1e-8);
+  assert(g.x===x&&g.z===z&&g.face===face&&g.hp===hp&&g.stamina===st&&g.charge===charge);
+  g.stickY=-1;assert(close(angular(g.direction().angle,face),0),'W points exactly along existing facing after centering');assert(!cameraCenterAllowed(g.paused,g.partyBlocked,g.direction().len));
+  g.stickY=0;g.attack();assert(!cameraCenterAllowed(g.paused,g.partyBlocked,g.direction().len));
+ }
+ const c=beginCameraCenter(.7,.5,Math.PI),first=advanceCameraCenter(c,.08);
+ assert(first.next&&first.yaw!==c.fromYaw);
+ const manual=dragCamera(first.yaw,first.pitch,35,-40,true);assert(manual.yaw!==first.yaw&&manual.pitch!==first.pitch);
+ assert.equal(advanceCameraCenter(c,NaN).yaw,c.fromYaw);
+ console.log('PASS: explicit camera centering shortest yaw, exact default pitch, no automatic move/stats change, action/air/pause/movement guards and W alignment both heroes at four rates');
+}
+
+{
+ const {drawStorm,SKY_PULL,INK_BEGIN}=require(process.argv[2]+'/storm.js');
+ const {Mesh}=require(process.argv[2]+'/mesh.js');
+ // The branch rays are confined to the existing halo shot and reduce its
+ // prior peak of 13,518 vertices; test both sides and elevated anchors.
+ for(const side of [-1,1])for(const angle of [0,.9,Math.PI,4.7])for(const elevation of [0,5]){
+  const e={id:981,kind:'ultimate',time:0,x:3,y:height(3,8)+elevation,z:8,angle,combo:4};
+  for(let i=0;i<148;i+=2){
+   const t=i/100,m=new Mesh();drawStorm(m,e,t,side);const data=m.finish();
+   assert(data.length%21===0&&data.every(Number.isFinite)&&data.length/7<=13302);
+   if(t<.095)assert.equal(data.length,0);
+   for(let j=6;j<data.length;j+=7)assert(data[j]>=0&&data[j]<=1.01);
+  }
+  for(const time of [INK_BEGIN+.12,SKY_PULL+2]){const m=new Mesh();drawStorm(m,e,time,side);assert.equal(m.finish().length,0);}
+ }
+ console.log('PASS: sky halo branching pressure rays finite, bounded opacity and lower mesh peak, original hard-cut expiry at both elevated headings');
+}
+{
+ const {explorationOverview,visibleExplorationMarkers,markerZone}=require(process.argv[2]+'/exploration-overview.js');
+ const {explorationMarkers,defaultMapFilters}=require(process.argv[2]+'/exploration-map.js');
+ const {MAIN_MASK}=require(process.argv[2]+'/objective.js');
+ const {travelCrystalIndex}=require(process.argv[2]+'/travel.js');
+ const {mossGrotto,crystalPositions}=require(process.argv[2]+'/island.js');
+ const {encodeProgress,decodeProgress,freshCurrency}=require(process.argv[2]+'/currency.js');
+ const view=g=>({x:g.x,z:g.z,yaw:g.yaw,face:g.face,travelZone:g.travelZone,collected:g.collected,mainComplete:g.mainComplete,keeperQuest:g.keeperQuest,mechanicQuest:g.mechanicQuest,stationActive:g.stationActive,puzzleMask:g.puzzleMask,trialActive:g.trialActive,trialNext:g.trialNext,trialCompleted:g.trialCompleted,combatTrialActive:g.combatTrialActive,combatTrialCompleted:g.combatTrialCompleted,observationQuest:g.observationQuest,observationMask:g.observationMask,northQuest:g.northQuest,northMask:g.northMask,isletVanes:g.isletVanes,windCacheProgress:g.windCacheProgress,windCacheActive:g.windCacheActive,enemyMarkers:g.enemies.map((e,id)=>({id,x:e.x,z:e.z,kind:e.kind})).filter(e=>g.enemies[e.id].hp>0)});
+ for(const hero of [0,1]){
+  const g=new Game();g.hero=hero;
+  const s=view(g),initial=explorationOverview(s,'mainland');
+  assert.deepEqual(initial.crystals,{done:0,known:20});assert.deepEqual(initial.quests,{done:0,known:4});
+  assert.deepEqual(initial.activities,{done:0,known:3});assert.equal(initial.livingSpirits,7);
+  assert.equal(explorationOverview(s,'islet'),null);
+  const old=explorationMarkers(s,defaultMapFilters());
+  assert(!old.some(m=>m.id==='wind-cache-start'||m.id==='crystal-'+crystalPositions.indexOf(mossGrotto)||m.id==='islet-vane-0'));
+  assert.equal(visibleExplorationMarkers(old,false),old);assert.equal(visibleExplorationMarkers(old,true).length,old.length);
+  const discovered={...s,windCacheProgress:'discovered',windCacheActive:true,trialActive:true,trialNext:0};
+  assert.deepEqual(explorationOverview(discovered,'mainland').activities,{done:0,known:4},'revealed cache counted once, not aerial target or next checkpoint');
+  const solved={...s,mainComplete:true,collected:MAIN_MASK|1<<travelCrystalIndex|1<<crystalPositions.indexOf(mossGrotto),keeperQuest:'complete',observationQuest:'complete',observationMask:3,northQuest:'offered',puzzleMask:3,trialCompleted:true,combatTrialCompleted:true,combatTrialActive:true,windCacheProgress:'complete',windCacheActive:true,isletVanes:13};
+  const main=explorationOverview(solved,'mainland'),south=explorationOverview(solved,'islet');
+  assert.deepEqual(main.crystals,{done:4,known:22},'grotto counted only after found and puzzle reward after unlock');
+  assert.deepEqual(main.quests,{done:3,known:5},'old observation stays completed while newly known northern task appears');
+  assert.deepEqual(main.activities,{done:4,known:4},'both mechanisms and replayed trial each count once');
+  assert.deepEqual(south.crystals,{done:1,known:1});assert.deepEqual(south.quests,{done:0,known:0});assert.deepEqual(south.activities,{done:1,known:1});assert.equal(south.livingSpirits,0);
+  const full=explorationMarkers(solved,defaultMapFilters()),hidden=visibleExplorationMarkers(full,true);
+  assert(hidden.every(m=>m.state!=='done')&&!hidden.some(m=>m.id==='crystal-0'||m.id==='islet-vane-1'));
+  assert(hidden.some(m=>m.id==='observer')&&hidden.some(m=>m.id==='hub-travel')&&hidden.some(m=>m.id==='combat-trial-start'),'offered followup, open travel and replay-active trial stay visible');
+  assert(full.filter(m=>markerZone(m)==='islet').every(m=>m.id==='islet-travel'||m.kind==='islet-vane'||m.id==='crystal-'+travelCrystalIndex));
+  assert.deepEqual(explorationOverview(solved,'islet'),south,'filter does not mutate progress');
+  const saved=decodeProgress(encodeProgress({keeper:'offered',currency:freshCurrency(),main:{complete:true,crystals:MAIN_MASK},collected:MAIN_MASK|1<<travelCrystalIndex,isletVanes:13}));
+  const loaded=new Game();loaded.restoreProgress(saved);const loadedOverview=explorationOverview(view(loaded),'islet');
+  assert.deepEqual(loadedOverview.crystals,{done:1,known:1});assert.deepEqual(loadedOverview.activities,{done:1,known:1});
+ }
+ console.log('PASS: revealed-only per-zone exploration counters, no hidden grotto/cache/locked zone leak, grouped activities and followup quest, transient/replay guards, completed-marker filter and saved progress unchanged both heroes');
+}
+
+{
+ const {gateTransitPane,gateTransitBeat}=require(process.argv[2]+'/duel.js');
+ const {Mesh}=require(process.argv[2]+'/mesh.js');
+ // The crossing's advancing crest replaces the old flash (216 vertices),
+ // uses the same transit clock, and never modifies a damage event.
+ for(const angle of [0,.9,Math.PI,4.7])for(const elevation of [0,5]){
+  const e={id:981,kind:'slash',time:0,x:3,y:height(3,8)+elevation,z:8,angle,combo:3};
+  const center=[3,e.y+2.2,8];
+  for(let i=0;i<115;i++){
+   const age=i/100,b=gateTransitBeat(age),m=new Mesh();gateTransitPane(m,e,age,center,b.power);
+   const d=m.finish();assert(d.length%21===0&&d.length/7<=216&&d.every(Number.isFinite));
+   if(b.power<.005)assert.equal(d.length,0);
+   for(let j=0;j<d.length;j+=7){assert(d[j+1]>center[1]-2.1&&d[j+1]<center[1]+2.1);assert(Math.hypot(d[j]-center[0],d[j+2]-center[2])<1.6);assert(d[j+6]>=0&&d[j+6]<=1.01);}
+  }
+  const m=new Mesh();gateTransitPane(m,{...e,combo:4},.2,center,1);assert.equal(m.finish().length,0);
+ }
+ console.log('PASS: third-gate travelling beveled pane uses original cadence and geometry budget, bounded both headings and elevations; other attacks untouched');
+}
+{
+ const {traversalTrial:t,trialCheckpoints:points}=require(process.argv[2]+'/island.js');
+ const {TRIAL_SECONDS,TRIAL_REWARD,validateTrialBest,trialResultTenths,updateTrialBest}=require(process.argv[2]+'/traversal-trial.js');
+ const {decodeProgress,encodeProgress,freshCurrency}=require(process.argv[2]+'/currency.js');
+ const steer=(g,x,z,dt)=>{for(let i=0;i<Math.ceil(15/dt);i++){const d=Math.hypot(x-g.x,z-g.z);if(d<.17)break;g.stickX=(x-g.x)/d;g.stickY=(z-g.z)/d;g.update(dt);}g.stickX=g.stickY=0;};
+ const wait=(g,dt,n)=>{for(let i=0;i<Math.ceil(n/dt);i++)g.update(dt);};
+ const saved=g=>encodeProgress({keeper:g.keeperQuest,currency:g.currency,main:{complete:g.mainComplete,crystals:g.mainCrystals},station:g.stationActive,mechanic:g.mechanicQuest,collected:g.collected,puzzle:g.puzzleMask,trial:g.trialCompleted,trialBestTenths:g.trialBestTenths});
+ const returnStart=(g,dt)=>{g.run=true;for(const [x,z] of [[22,32.8],[17,32.8],[11,33],[6,33],[3,32.3],[t.x,t.z]])steer(g,x,z,dt);g.run=false;assert(g.canStartTrial&&g.hp===5);};
+ const race=(g,dt,sprint,delay=0)=>{assert(g.startTrial());wait(g,dt,delay);g.run=sprint;for(const p of points)steer(g,p.x,p.z,dt);g.run=false;assert(g.trialStatus==='won'&&g.trialNext===points.length&&g.hp===5);};
+ for(const value of [undefined,null,'34',0,-1,81,1.5,NaN,Infinity])assert.equal(validateTrialBest(value,true),0);
+ assert.equal(validateTrialBest(34,false),0);assert.equal(trialResultTenths(3.42),34);
+ assert.deepEqual(updateTrialBest(34,3.44),{best:34,record:false});assert.deepEqual(updateTrialBest(34,3.34),{best:33,record:true});
+ assert.deepEqual(updateTrialBest(0,0),{best:0,record:false});
+ for(const hz of [20,30,60,120])for(const hero of [0,1]){
+  const dt=1/hz,g=new Game();g.hero=hero;
+  steer(g,2,25,dt);steer(g,t.x,t.z,dt);assert(g.canStartTrial&&g.trialBestTenths===0);
+  const c0=g.coins;assert(g.startTrial());wait(g,dt,.4);const elapsed=g.trialElapsed;g.paused=true;wait(g,dt,20);assert(g.trialElapsed===elapsed);g.paused=false;
+  for(const p of points)steer(g,p.x,p.z,dt);
+  assert(g.trialStatus==='won'&&g.trialCompleted&&g.trialRecordNotice&&g.trialRewardedNow&&g.coins===c0+TRIAL_REWARD);
+  const first=g.trialBestTenths;assert.equal(first,trialResultTenths(g.trialElapsed));assert(first>0&&first<TRIAL_SECONDS*10);
+  returnStart(g,dt);const c1=g.coins;race(g,dt,false,1);
+  assert(g.trialElapsed*10>first&&!g.trialRecordNotice&&!g.trialRewardedNow&&g.trialBestTenths===first&&g.coins===c1);
+  returnStart(g,dt);const c2=g.coins;race(g,dt,true);
+  const best=g.trialBestTenths;assert(best<first&&g.trialRecordNotice&&!g.trialRewardedNow&&g.coins===c2);
+  assert.equal(best,trialResultTenths(g.trialElapsed));wait(g,dt,3.55);assert(!g.trialRecordNotice);
+  const raw=saved(g);assert.equal(JSON.parse(raw).v,9);assert.equal(JSON.parse(raw).trialBestTenths,best);
+  const reloaded=safe();reloaded.restoreProgress(decodeProgress(raw));assert(reloaded.trialCompleted&&reloaded.trialBestTenths===best&&!reloaded.trialRecordNotice&&reloaded.trialStatus==='idle'&&reloaded.coins===g.coins&&reloaded.collected===g.collected);
+  steer(reloaded,2,25,dt);steer(reloaded,t.x,t.z,dt);assert(reloaded.startTrial());wait(reloaded,dt,.2);assert(reloaded.cancelTrial()&&reloaded.trialBestTenths===best&&!reloaded.trialRecordNotice);
+  assert(reloaded.startTrial());wait(reloaded,dt,TRIAL_SECONDS+.1);assert(reloaded.trialFailure==='time'&&reloaded.trialBestTenths===best);
+  assert(reloaded.startTrial());reloaded.respawn();assert(reloaded.trialFailure==='death'&&reloaded.trialBestTenths===best&&reloaded.trialCompleted);
+  steer(reloaded,2,25,dt);steer(reloaded,t.x,t.z,dt);assert(reloaded.startTrial());reloaded.x=52;reloaded.z=0;reloaded.y=0;reloaded.air=true;reloaded.update(dt);assert(reloaded.trialFailure==='fall'&&reloaded.trialBestTenths===best);
+  const legacy=safe();legacy.restoreProgress(decodeProgress(encodeProgress({keeper:'offered',currency:freshCurrency(),trial:true})));assert(legacy.trialCompleted&&legacy.trialBestTenths===0&&legacy.coins===TRIAL_REWARD);steer(legacy,2,25,dt);steer(legacy,t.x,t.z,dt);const legacyCoins=legacy.coins;race(legacy,dt,true);assert(legacy.trialBestTenths>0&&legacy.trialRecordNotice&&!legacy.trialRewardedNow&&legacy.coins===legacyCoins);
+  const legacy9=safe();legacy9.restoreProgress(decodeProgress(JSON.stringify({v:9,keeper:'offered',currency:freshCurrency(),trial:true})));assert(legacy9.trialCompleted&&legacy9.trialBestTenths===0&&legacy9.coins===TRIAL_REWARD);
+  const invalid=safe();invalid.restoreProgress(decodeProgress(JSON.stringify({v:9,keeper:'offered',currency:freshCurrency(),trial:false,trialBestTenths:34})));assert(!invalid.trialCompleted&&invalid.trialBestTenths===0&&invalid.coins===0);
+ }
+ console.log('PASS: actual first/slower/faster race from live spawn at 20/30/60/120 both heroes, one-time reward, pause clock, tenths tie policy, record save, legacy and cancel/time/death/fall guards');
+}
+
+{
+ const {sails}=require(process.argv[2]+'/scenery.js');
+ const m=sails().finish();
+ assert.equal(m.length/21,700);
+ assert(m.every(Number.isFinite));
+ for(let k=0;k<m.length;k+=7)assert(Math.abs(m[k])<=4.491&&Math.abs(m[k+1])<=4.491&&m[k+2]>=-.391&&m[k+2]<=.541);
+ console.log('PASS: Blender-baked 700-triangle windmill rotor preserves local pivot/bounds and finite palette mesh');
+}
+{
+ const {prismFloorWake,prismFloorTraces}=require(process.argv[2]+'/duel.js');
+ const {Mesh}=require(process.argv[2]+'/mesh.js');
+ assert.equal(prismFloorWake(.31).power,0);assert.equal(prismFloorWake(.39).radius,.91);
+ assert(prismFloorWake(.65).radius>1.45&&prismFloorWake(.65).width>.15);
+ assert.equal(prismFloorWake(.82).power,0);
+ for(const angle of [0,.82,2.4])for(let t=32;t<82;t++){
+  const e={id:882,kind:'slash',time:0,x:3,z:8,y:height(3,8),angle,combo:4};
+  const m=new Mesh();prismFloorTraces(m,e,3.54,t/100);const d=m.finish();
+  assert(d.every(Number.isFinite)&&d.length<26000);
+ }
+}
+console.log('PASS: fourth strike square pressure wake expands and fades without extra geometry');
+{
+ const {riftAfterShaft,drawSeam}=require(process.argv[2]+'/rift.js');
+ const {ULT_IMPACT,ULT_DURATION}=require(process.argv[2]+'/animation.js');
+ const {Mesh}=require(process.argv[2]+'/mesh.js');
+ for(let i=1;i<48;i+=5){
+  assert.equal(riftAfterShaft(ULT_IMPACT+.70,i).form,0);
+  const full=riftAfterShaft(ULT_IMPACT+1.23,i);assert(full.form>.99&&full.height>=3.8&&full.height<=9.01);
+  const tail=riftAfterShaft(ULT_IMPACT+2.8,i);assert(tail.start>.6&&tail.height<full.height&&tail.opacity<full.opacity);
+  for(let t=0;t<=460;t++){const v=riftAfterShaft(t/60,i);assert(Object.values(v).every(Number.isFinite)&&v.start>=0&&v.start<=.74&&v.opacity>=0&&v.opacity<=1.16+1e-8);}
+ }
+ for(const angle of [0,.83,Math.PI,-1.62])for(const elevation of [0,6]){
+  const e={...groundCast,kind:'ultimate',angle,y:groundCast.y+elevation};const m=new Mesh();
+  drawSeam(m,e,ULT_DURATION+.20);assert(m.finish().length>0&&m.finish().every(Number.isFinite));
+  m.clear();drawSeam(m,e,ULT_DURATION+1.35);assert.equal(m.finish().length,0);
+ }
+}
+console.log('PASS: narrow residual incision shafts unfold after main eruption and retract, original expiry and cast plane retained');
+{
+ const {plungeContactBeat,plungeContact}=require(process.argv[2]+'/dive.js');const {Mesh}=require(process.argv[2]+'/mesh.js');
+ assert(plungeContactBeat(.08).span>plungeContactBeat(.01).span);
+ assert.equal(plungeContactBeat(.18).power,0);
+ for(const angle of [0,.83,Math.PI,-1.62])for(const elevation of [0,6])for(let t=0;t<=20;t++){
+  const e={...groundCast,kind:'plunge',angle,y:groundCast.y+elevation};const m=new Mesh();plungeContact(m,e,t/100);const d=m.finish();
+  assert(d.every(Number.isFinite)&&d.length<=216*7);
+  if(t===0)assert.equal(d.length,216*7);
+  if(t>=18)assert.equal(d.length,0);
+ }
+}
+console.log('PASS: world-anchored white-violet plunge contact unfolds with original 216-vertex budget and expiry');
+{
+ const {prismColumnPose}=require(process.argv[2]+'/duel.js');
+ for(let i=0;i<13;i++){
+  const a=prismColumnPose(.43,i),b=prismColumnPose(.75,i);
+  assert(Object.values(a).every(v=>typeof v==='boolean'||Number.isFinite(v)));
+  assert(b.start>a.start&&b.width<a.width&&b.end>b.start&&b.end<=6.5);
+  assert(a.radius>0&&a.radius<=1);
+  if(i<4){assert.equal(a.corner,true);assert(Math.abs(a.angle-i*Math.PI/2)<1e-8);}
+  if(i>=4&&i<8){assert.equal(a.side,true);assert(Math.abs(a.angle-(i-3.5)*Math.PI/2)<1e-8);}
+ }
+}
+console.log('PASS: fourth prism thirteen coordinated upward light seams keep original ray budget and finite bounds');
+{
+ const {stormRingProfile}=require(process.argv[2]+'/storm.js');
+ for(let k=0;k<2;k++)for(let i=0;i<50;i++)for(let j=0;j<20;j++){
+  const t=1.6+i*.02,a=j*Math.PI/10;
+  const q=stormRingProfile(t,a,k);
+  assert(Object.values(q).every(Number.isFinite));assert(q.brightness>=.37&&q.brightness<=1&&q.spread>=.88&&q.spread<=1.29+1e-8&&Math.abs(q.twist)<=.82+1e-8);
+ }
+ assert(stormRingProfile(2.15,0,0).brightness<stormRingProfile(1.7,0,0).brightness);
+}
+console.log('PASS: wide storm ring pressure rolls in depth, travelling crest and violet scarlet-phase palette stay bounded');
+
+{
+ const {apertureCompression}=require(process.argv[2]+'/duel.js');
+ assert(apertureCompression(.235,1).energy>.8&&apertureCompression(.235,-1).energy<.1);
+ assert(apertureCompression(.504,-1).energy>.8&&apertureCompression(.504,1).energy<.1);
+ assert(apertureCompression(.14,-1).width<.65&&apertureCompression(.35,-1).width===1);
+ for(let i=0;i<115;i++)for(const side of [-1,1]){const p=apertureCompression(i/100,side);assert(p.energy>=0&&p.energy<=1&&p.width>=.61&&p.width<=1&&p.depth>=.66-1e-8&&p.depth<=1);}
+ console.log('PASS: each third-gate crystal contracts and restores on its own pulse, stable quiet geometry and bounded material');
+}
+
+{
+ const {sealCrestTip}=require(process.argv[2]+'/effects.js');
+ assert.deepEqual(sealCrestTip(.3,1),{curl:0,tint:0,width:0});
+ assert(sealCrestTip(.9,1).curl>.75&&sealCrestTip(.9,1).tint>.99);
+ assert(sealCrestTip(.82,1).width>.05);
+ for(let i=0;i<=100;i++)for(let j=0;j<=10;j++){const v=sealCrestTip(i/100,j/10);assert(Object.values(v).every(n=>Number.isFinite(n)&&n>=0&&n<=1));}
+ console.log('PASS: curled Seal pressure caps roll and brighten toward pearlescent tips without changing life or summon');
+}
+{
+ const {plungeChargeRibbon,plungeCharge}=require(process.argv[2]+'/dive.js');
+ const {Mesh}=require(process.argv[2]+'/mesh.js');
+ const a=plungeChargeRibbon(0,0),b=plungeChargeRibbon(.5,.4),c=plungeChargeRibbon(1,1);
+ assert(b.width>a.width*4&&b.width>c.width*4&&b.roll>0&&a.roll===0&&Math.abs(c.roll)<1e-8);
+ assert(b.ridge>a.ridge&&c.light>a.light);
+ const ev={id:193,kind:'plungecharge',time:0,x:12,y:3,z:-28,angle:Math.PI,combo:1,target:[12,1,-30]};
+ for(let t=0;t<520;t++){
+  const m=new Mesh();plungeCharge(m,ev,t/1000);const v=m.finish();
+  assert(v.every(Number.isFinite)&&v.length%21===0&&v.length/7<=7188);
+  for(let i=6;i<v.length;i+=7)assert(v[i]>=0&&v[i]<=1.01);
+ }
+ const m=new Mesh();plungeCharge(m,ev,.52);assert.equal(m.finish().length,0);
+ console.log('PASS: tapered, rolled aerial charge ribbon is bounded and expires without changing gameplay');
+}

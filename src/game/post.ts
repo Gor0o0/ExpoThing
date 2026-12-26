@@ -16,6 +16,10 @@ export type ScreenFx={
   vignette:number;
   cinema:number;
   sequence:number;
+  riteTint?:number;
+  // Opt in only for the ordinary Seal/charged impact. All normal,
+  // dodge and cinematic callers retain the original twelve-tap path.
+  lowMotion?:boolean;
   cutA:[number,number];cutB:[number,number];cutPower:number;
   boxA:[number,number,number,number];boxB:[number,number,number,number];boxCenter:[number,number];boxPower:number;
 };
@@ -73,6 +77,8 @@ uniform float chroma;
 uniform float vignette;
 uniform float cinema;
 uniform float sequence;
+uniform float riteTint;
+uniform float lowMotion;
 uniform vec2 cutA;
 uniform vec2 cutB;
 uniform float cutPower;
@@ -87,7 +93,11 @@ vec3 sampleScene(vec2 p){return texture2D(scene,safeUV(p)).rgb;}
 // The white shape begins at the projected tip of the animated blade. The
 // monochrome scene includes the silhouette of the live model from the same
 // projection. A curved gouge crosses it, leaving a narrowing vertical slit.
-float inkStroke(vec2 p,float duration){
+float inkStroke(vec2 p,float duration,float handedness){
+ // Canonical drawing coordinates, oriented by the next real projection.
+ // Do not mirror the actor or the camera; only the graphic marks follow
+ // the selected direction. Positive-handed shots are unchanged.
+ p.x*=handedness;
  float entry=smoothstep(.0,.28,duration);
  float sweep=smoothstep(.055,.74,duration);
  float collapse=smoothstep(.49,.81,duration);
@@ -132,17 +142,99 @@ float inkStroke(vec2 p,float duration){
  float ink=max(wedge,slash*smoothstep(.27,.38,duration));
  float accent=abs(curve+.098+.14*p.x);
  ink=max(ink,(1.-smoothstep(.001,.0035,accent))*smoothstep(.23,.48,duration));
+ // The leading impact drawings share a single hinge and travel towards the
+ // incision. The broad blade, its bevel and the returning brush arc use the
+ // same basis instead of independently crossing the screen. The final needle
+ // and subsequent reveal retain their approved timing and exact pixels.
+ // The final incision frame is resolved once, before the wide drawing.
+ // As the avatar exits behind the sweeping brush, the broad cut narrows
+ // along that very line rather than fading and revealing a second axis.
+ vec2 needleOrigin=mix(focus,vec2(.5+.02*handedness,.52),smoothstep(.36,.78,duration));
+ float tilt=.24-.39*collapse;
+ vec2 seam=(cutB-cutA)*vec2(aspect,1.);
+ seam.x*=handedness;
+ float seamLength=length(seam);
+ float alignment=smoothstep(.57,.84,duration)*smoothstep(.012,.036,seamLength);
+ vec2 vertical=normalize(vec2(-tilt,1.));
+ vec2 target=seam/max(.001,seamLength);
+ if(dot(vertical,target)<0.)target=-target;
+ vec2 tangent=normalize(mix(vertical,target,alignment));
+ vec2 alignedPivot=mix(needleOrigin,cutA,alignment);
+ if(duration<.82){
+   float travel=smoothstep(.04,.64,duration);
+   float turn=smoothstep(.15,.68,duration);
+   vec2 initial=normalize(vec2(-.76,.65));
+   vec2 lead=normalize(mix(initial,tangent,turn));
+   vec2 pivot=mix(focus,alignedPivot,smoothstep(.34,.70,duration));
+   vec2 q=(uv-pivot)*vec2(aspect,1.);
+   q.x*=handedness;
+   float along=dot(q,lead),across=dot(q,vec2(lead.y,-lead.x));
+   float taper=max(0.,along)*mix(.53,.018,smoothstep(.10,.71,duration));
+   float textureEdge=.004*sin(along*35.)+.002*sin(along*107.);
+   float blade=(1.-smoothstep(taper+textureEdge,taper+textureEdge+epsilon,abs(across)))*step(0.,along);
+   blade*=smoothstep(.008,.028,abs(across+.48*taper));
+   float bevel=(1.-smoothstep(.0015,.0035,abs(across-taper*1.22)))*step(.035,along);
+   // One curved wake starts at the same hinge, then wraps under it. A slim
+   // companion follows the curved edge rather than drawing a detached ring.
+   float x=q.x,y=q.y;
+   float arcBeat=smoothstep(.10,.30,duration);
+   float arcFade=1.-smoothstep(.45,.64,duration);
+   float bow=y-(-.28-.67*travel)*x-.19*x*x;
+   float tail=smoothstep(-.02,.16,-x)*(1.-smoothstep(1.05,1.4,-x));
+   float width=.23*sin(3.14159*clamp((-x+.035)/1.42,0.,1.))*(.15+.85*arcBeat)*arcFade;
+   float wake=(1.-smoothstep(width,width+epsilon,abs(bow)))*tail;
+   float wakeEdge=(1.-smoothstep(.001,.0035,abs(bow-width-.028)))*tail;
+   // The second, broad cut is a curved extension of the *same* rotating
+   // leading blade. It straightens instead of introducing a disconnected arc.
+   float gust=across+.48*along*along*arcFade;
+   float ribbonWidth=max(0.,along)*(.035+.26*arcBeat*arcFade);
+   float ribbon=(1.-smoothstep(ribbonWidth,ribbonWidth+epsilon,abs(gust)))*step(.0,along);
+   float rootFlash=(1.-smoothstep(.007,.032,length(q)))*(1.-turn);
+   // An authored sweeping band travels down across the narrowing blade.
+   // Its trailing edge carries the hinge movement while the silhouette
+   // exits below the frame, leaving the same bright axis in its wake.
+   float brushTravel=smoothstep(.26,.73,duration);
+   float brushY=.46-1.42*brushTravel;
+   float brushCurve=y-brushY+.43*x+.44*x*x;
+   float brushPower=smoothstep(.26,.40,duration)*(1.-smoothstep(.65,.78,duration));
+   float brushSpan=smoothstep(-1.35,-.65,x)*(1.-smoothstep(.76,1.22,x));
+   float brushWidth=(.09+.18*sin(3.14159*brushTravel))*brushSpan;
+   float brush=(1.-smoothstep(brushWidth,brushWidth+epsilon,abs(brushCurve)))*brushSpan;
+   float brushCrease=abs(brushCurve+.31*brushWidth+.017*sin(11.*x)+.010*sin(33.*x));
+   brush*=mix(1.,smoothstep(.003,.010,brushCrease),.67*brushSpan);
+   float bladeFade=1.-smoothstep(.57,.76,duration);
+   float connected=max(max(blade,bevel)*bladeFade,max(rootFlash,max(max(wake,wakeEdge*.72)*arcFade,ribbon)*smoothstep(.055,.24,duration)));
+   connected=max(connected,brush*brushPower);
+   // The hard black/white entry remains a short impact flash; both directions
+   // meet at the live blade hinge. No actor pose interpolation is introduced.
+   float reverse=1.-smoothstep(.012,.19,duration);
+   float entryMask=1.-smoothstep(-epsilon,epsilon,across-along*.18);
+   connected=mix(connected,entryMask,reverse);
+   ink=mix(connected,ink,smoothstep(.75,.82,duration));
+ }
  // The narrow final line peels away from the actual blade origin before
  // settling into its central composition. Actor silhouette stays untouched.
- vec2 needleOrigin=mix(focus,vec2(.52,.52),smoothstep(.36,.78,duration));
  vec2 line=(uv-needleOrigin)*vec2(aspect,1.);
- float tilt=.24-.39*collapse;
+ line.x*=handedness;
  float distanceToLine=abs(line.x+line.y*tilt)-.015*clamp(.65-line.y,0.,1.3);
+ // Rotate the narrow final incision into the next camera's actual
+ // projected ground seam. Keep every earlier silhouette and hard cut.
+ if(alignment>.0){
+   vec2 needlePos=(uv-alignedPivot)*vec2(aspect,1.);
+   needlePos.x*=handedness;
+   float aligned=abs(dot(needlePos,vec2(tangent.y,-tangent.x)))-.015*clamp(.65-dot(needlePos,tangent),0.,1.3);
+   // Rotate the same line rather than intersecting two separate distance
+   // fields; otherwise intermediate frames collapse into a short lozenge.
+   // At the approved final needle alignment already exceeds .30, so its
+   // shape, direction and timing are exactly unchanged.
+   float originalDistance=mix(distanceToLine,aligned,smoothstep(.0,.30,alignment));
+   distanceToLine=mix(aligned,originalDistance,smoothstep(.66,.70,duration));
+ }
  float needleWidth=mix(.007,.003,collapse);
  float needle=1.-smoothstep(needleWidth,needleWidth+epsilon,distanceToLine);
  float sliver=1.-smoothstep(.0007,.0025,abs(line.y+.71*line.x-.49));
- ink=max(ink,sliver*.52*smoothstep(.31,.44,duration));
- ink=max(ink,needle*smoothstep(.40,.58,duration));
+ ink=max(ink,sliver*.52*smoothstep(.31,.44,duration)*mix(.20*(1.-smoothstep(.30,.48,duration)),1.,smoothstep(.75,.82,duration)));
+ ink=max(ink,needle*smoothstep(.52,.72,duration));
  float wipe=smoothstep(.51,.86,duration);
  ink=mix(ink,needle,smoothstep(.77,.90,line.y+.51*line.x-.52*line.x*line.x+2.42*wipe));
  return clamp(ink,0.,1.);
@@ -151,13 +243,15 @@ float inkStroke(vec2 p,float duration){
 float inkFrame(){
  float t=(sequence-2.53)/.89;
  vec2 p=(uv-focus)*vec2(aspect,1.);
- float graphic=inkStroke(p,t);
+ float handedness=cutB.x>cutA.x?-1.:1.;
+ float graphic=inkStroke(p,t,handedness);
  float actor=smoothstep(.57,.84,sampleScene(uv).r);
  graphic=max(graphic,actor*(1.-smoothstep(.43,.58,t)));
  // Overlap both graphic strokes: the white reveal begins before the
  // needle disappears. This removes the empty almost-black frame.
  float zoom=smoothstep(.87,.99,t);
- vec2 c=(uv-vec2(.22,-.92))*vec2(aspect*.65,1.); 
+ vec2 c=(uv-vec2(.5-.28*handedness,-.92))*vec2(aspect*.65,1.);
+ c.x*=handedness;
  c.y+=.36*c.x;
  float angle=atan(c.y,c.x);
  float scratch=.023*fract(sin(floor(angle*440.)*31.7)*113.7);
@@ -240,12 +334,51 @@ void main(){
  if(motion>.0001){
    vec3 blurred=c*.13;
    float total=.13;
-   // Twelve closely spaced, weighted taps avoid the visible copies of a five-tap blur.
-   for(int i=1;i<=12;i++){
-     float f=float(i)/12.;
-     float weight=.105*(1.-f*.58);
-     blurred+=sampleScene(distorted-v*f)*weight;
-     total+=weight;
+   // The original twelve-tap kernel is retained for strong projected
+   // motion and every cinematic. On ordinary skill/charged impacts,
+   // combine adjacent samples at their *weighted* mean positions when
+   // the whole ray spans only a few source texels. Same kernel mass
+   // and centre of gravity, without redundant tiny texture fetches.
+   float span=max(abs(v.x)/texel.x,abs(v.y)/texel.y);
+   if(lowMotion>.5&&sequence<0.&&span<.5){
+     // All twelve taps lie within half a source texel. Their weighted
+     // centroid and sum are precomputed from the original kernel.
+     blurred+=sampleScene(distorted-v*.47168219)*.86415;
+     total+=.86415;
+   }else if(lowMotion>.5&&sequence<0.&&span<6.){
+     for(int i=1;i<=6;i++){
+       float hi=float(i)*2./12.,lo=hi-1./12.;
+       float wa=.105*(1.-lo*.58),wb=.105*(1.-hi*.58);
+       float weight=wa+wb;
+       float f=(wa*lo+wb*hi)/weight;
+       blurred+=sampleScene(distorted-v*f)*weight;
+       total+=weight;
+     }
+   }else if(lowMotion>.5&&sequence<0.&&span<10.){
+     // Preserve the most strongly weighted first four taps and pair
+     // the weaker tail only: eight reads instead of twelve.
+     for(int i=1;i<=4;i++){
+       float f=float(i)/12.,weight=.105*(1.-f*.58);
+       blurred+=sampleScene(distorted-v*f)*weight;
+       total+=weight;
+     }
+     for(int i=3;i<=6;i++){
+       float hi=float(i)*2./12.,lo=hi-1./12.;
+       float wa=.105*(1.-lo*.58),wb=.105*(1.-hi*.58);
+       float weight=wa+wb;
+       float f=(wa*lo+wb*hi)/weight;
+       blurred+=sampleScene(distorted-v*f)*weight;
+       total+=weight;
+     }
+   }else{
+     // Twelve closely spaced, weighted taps avoid the visible copies
+     // of a five-tap blur. Keep this exact original path otherwise.
+     for(int i=1;i<=12;i++){
+       float f=float(i)/12.;
+       float weight=.105*(1.-f*.58);
+       blurred+=sampleScene(distorted-v*f)*weight;
+       total+=weight;
+     }
    }
    c=mix(c,blurred/total,.88);
  }
@@ -299,7 +432,20 @@ void main(){
    float seam=smoothstep(.21,.76,max(g.r,max(g.g,g.b)));
    grey=mix(grey,1.,seam);
    grey+=.16*clamp(edge,0.,.66)*(1.-hold*.66);
-   grey=mix(.92,grey,smoothstep(3.43,3.59,sequence));
+   // The world print develops outward from the same world seam instead
+   // of a uniform fade over the whole scene. All pixels settle at the
+   // existing time; the later negative flash remains a sharp impact.
+   float reveal=smoothstep(3.43,3.59,sequence);
+   if(sequence<3.59){
+     vec2 seam=(cutB-cutA)*ratio;
+     float seamLength=length(seam);
+     if(seamLength>.012){
+       float d=abs(cross2((uv-cutA)*ratio,seam))/seamLength;
+       float delay=.052*smoothstep(.022,.88,d);
+       reveal=smoothstep(3.43+delay,3.59,sequence);
+     }
+   }
+   grey=mix(.92,grey,reveal);
    float contrast=smoothstep(4.10,4.18,sequence);
    float negative=smoothstep(4.222,4.236,sequence);
    float ink=smoothstep(.40,.49,grey);
@@ -315,6 +461,13 @@ void main(){
    c*=1.-.52*pause;
  }
  c+=vec3(.03,.095,.15)*cinema*flash;
+ if(riteTint>.001){
+   // A crimson signature grade, preserving luminous white effects and normal scene at zero.
+   float lumR=dot(c,vec3(.2126,.7152,.0722));
+   float keep=smoothstep(.57,.98,max(g.r,max(g.g,g.b)));
+   vec3 tintR=mix(vec3(.14,.021,.047),vec3(1.,.55,.47),pow(max(lumR,0.),.85));
+   c=mix(c,mix(tintR,c,keep*.84),riteTint*.75);
+ }
  gl_FragColor=vec4(clamp(c,0.,1.),1.);
 }
 `;
@@ -352,7 +505,7 @@ export function postRenderer(gl:GL){
   try{
     extract=compile(extractFragment,['scene','stepUV']);
     blur=compile(blurFragment,['scene','stepUV']);
-    composite=compile(compositeFragment,['scene','bloomTex','texel','focus','actor','waveCenter','wave','aspect','bloom','radialBlur','flash','chroma','vignette','cinema','sequence','cutA','cutB','cutPower','boxA','boxB','boxCenter','boxPower']);
+    composite=compile(compositeFragment,['scene','bloomTex','texel','focus','actor','waveCenter','wave','aspect','bloom','radialBlur','flash','chroma','vignette','cinema','sequence','lowMotion','cutA','cutB','cutPower','boxA','boxB','boxCenter','boxPower','riteTint']);
   }catch(error){
     passes.forEach(p=>gl.deleteProgram(p.program));gl.deleteBuffer(quad);throw error;
   }
@@ -436,7 +589,7 @@ export function postRenderer(gl:GL){
     gl.uniform2f(u.boxCenter,...fx.boxCenter);gl.uniform1f(u.boxPower,fx.boxPower);
     gl.uniform2f(u.focus,...fx.focus);gl.uniform2f(u.waveCenter,...fx.waveCenter);gl.uniform2f(u.wave,...fx.wave);
     gl.uniform1f(u.aspect,w/Math.max(1,h));gl.uniform1f(u.bloom,fx.bloom);gl.uniform1f(u.radialBlur,fx.radialBlur);
-    gl.uniform1f(u.flash,fx.flash);gl.uniform1f(u.chroma,fx.chroma);gl.uniform1f(u.vignette,fx.vignette);gl.uniform1f(u.cinema,fx.cinema);gl.uniform1f(u.sequence,fx.sequence);
+    gl.uniform1f(u.flash,fx.flash);gl.uniform1f(u.chroma,fx.chroma);gl.uniform1f(u.vignette,fx.vignette);gl.uniform1f(u.cinema,fx.cinema);gl.uniform1f(u.sequence,fx.sequence);gl.uniform1f(u.riteTint,fx.riteTint??0);gl.uniform1f(u.lowMotion,fx.lowMotion===true?1:0);
     gl.drawArrays(gl.TRIANGLES,0,6);gl.disableVertexAttribArray(composite.position);
     gl.bindTexture(gl.TEXTURE_2D,null);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,null);
     gl.depthMask(true);gl.enable(gl.DEPTH_TEST);

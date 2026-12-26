@@ -1,0 +1,2 @@
+# Forest spring, 0.0.221
+Four notched floating lilies (two flowering) replace part of the old reed allocation. 192 reference budget unchanged, 4 untouched reed stands exact; no new draw/simulation/collision. 128 water triangle samples all clear 0.022–0.152m above water, min bed depth .138. 32 full route checks for both heroes and 13 real WebGL A/B pairs (10 full path high/balanced +3 high angle vista): identical calls, references and runtime state. Return frames exact; local changes only. No physical FPS claim.

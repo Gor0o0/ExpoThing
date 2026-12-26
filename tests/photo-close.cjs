@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict');
+const {photoCloseStart,photoCloseMove,photoCloseRelease,PHOTO_TAP_SLOP}=require(process.argv[2]+'/photo-mode.js');
+const p=photoCloseStart(3,10,20);
+assert.deepEqual(p,{id:3,x:10,y:20,dragged:false});
+assert(photoCloseRelease(p,3,10,20));assert(photoCloseRelease(p,3,13,22));
+assert(!photoCloseRelease(p,4,10,20));assert(!photoCloseRelease(p,3,10,20,true));assert(!photoCloseRelease(null,3,10,20));
+assert(!photoCloseRelease(p,3,10+PHOTO_TAP_SLOP,20));assert(!photoCloseRelease(p,3,NaN,20));
+assert.equal(photoCloseStart(1,NaN,0),null);
+const far=photoCloseMove(p,3,100,20);
+assert(far.dragged);assert(!photoCloseRelease(far,3,10,20),'drag out and back must not close');
+assert.equal(photoCloseMove(p,7,100,20),p);
+assert(!photoCloseRelease(photoCloseMove(p,3,NaN,0),3,10,20));
+console.log('PASS photo close matched pointer, tap slop, cancel, invalid/foreign pointer, out-and-back drag guard');

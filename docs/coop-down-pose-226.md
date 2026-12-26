@@ -1,0 +1,4 @@
+# Downed and recovering teammate poses 0.0.226
+Render-only co-op pose cues follow already-authoritative HP. The same asymmetric kneel, braced arm, forward slump, bowed head, lowered weapon and crystal wisps are applied to each actual mesh in local or remote rendering. Collapse duration .38 visual seconds, rise .68; reconnect to HP0 seeds the held pose directly. Independent visual trackers use the actual render frame delta; neither writes Game or network state. Existing ledgers, cooldowns, HP, actions, hitboxes, room and saves unchanged.
+
+Unit test at 20/30/60/120fps verifies exact held/recovered weights, actor isolation and reconnect. Direct compiled WebGL A/B old225/new226 for Lissa/Yuki both local and remote: normal solo and healthy co-op pixel exact, head positions drop >.45m and recover exactly, no vertex/draw-call increase, recovered image exactly healthy, mutable game and peer snapshots unchanged. Actual physical phones untested.

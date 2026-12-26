@@ -38,6 +38,40 @@ export function stormCurtainBeat(t:number){
   return {power:smooth((age-.045)/.23)*(1-smooth((t-2.31)/.22)),
     inward:smooth(age/.91), fold:smooth((t-1.86)/.37)};
 }
+// The wide-shot pressure ring has a bright travelling crest and a softer
+// torn membrane on the inside. During the scarlet charge the light is
+// swallowed by the storm instead of leaving two uniform cyan hoops.
+export function stormRingProfile(t:number,a:number,k:number){
+  const u=clamp((t-1.59-k*.12)/.77),red=smooth((t-1.86)/.13);
+  const wave=.5+.5*Math.cos(a*2.7-t*9.3+k*1.1);
+  const crest=.35+.65*Math.sin(a*3+t*4)**2;
+  const twist=(.20+.62*red)*Math.sin(a*2+t*4+k*.8);
+  return {u,crest,twist,fold:Math.sin(twist),spread:.88+.41*wave,
+    brightness:(.72+.28*wave)*(1-.48*red),red};
+}
+// The close-shot blades descend on separate curved paths toward the
+// raised weapon, rather than orbiting at a fixed radius. Their luminous
+// wake follows behind each blade along its actual direction of motion.
+export function stormBladeDescent(t:number,i:number){
+  const start=.23+(i%3)*.045, u=smooth((t-start)/.98);
+  const angle=TAU*(i+.22)/9+.31*u+.07*Math.sin(i*1.7);
+  const radius=5.8+.55*Math.cos(i*2.4)-2.15*u;
+  const height=7.1+.60*Math.sin(i*1.2)-2.88*u;
+  const strength=smooth((t-start)/.22)*(1-smooth((t-1.10)/.35));
+  return {angle,radius,height,strength,u};
+}
+// The close-shot halo is a torn cloud membrane, not a flat annulus.
+// A moving crest rolls along each broken arm as the blades descend.
+// Only the two soft shoulders change: the bright spine and lightning
+// roots stay at their earlier world-space positions.
+export function stormHaloProfile(t:number,u:number,k:number){
+  const q=clamp(u),env=Math.sin(Math.PI*q)**.64;
+  const transit=clamp((t-.18)/.94),head=.08+.84*transit;
+  const crest=Math.exp(-((q-head-.10*Math.sin(k*2.1))**2)/.082)*env;
+  const fold=env*(.44+.56*crest)*Math.sin(q*7.1-t*6.4+k*2.09);
+  return {crest,fold,shoulder:.63+.93*env+.86*crest,
+    inner:.80+.40*env+.42*crest,rim:.67+.33*crest};
+}
 function halo(m:Mesh,e:WindEvent,t:number){
   const {close,lightning}=stormBeat(t);
   if(close<.005)return;
@@ -48,40 +82,71 @@ function halo(m:Mesh,e:WindEvent,t:number){
   ];
   for(let k=0;k<3;k++){
     const start=e.angle+k*TAU/3+.23*t;
-    const P=(u:number,w:number)=>{
-      const a=start+u*1.95,r=7.6+Math.sin(a*3+1.6*t)*.46+w*.38;
-      return orbit(a,r,6.70+.67*Math.sin(a*2+1.3*t)+w);
+    // Adjacent segments share one exact sampling knot. Reuse its
+    // profile, positions and opacity without changing the triangle order.
+    const sample=(u:number)=>{
+      const a=start+u*1.95,profile=stormHaloProfile(t,u,k);
+      const base=7.6+Math.sin(a*3+1.6*t)*.46,hh=6.70+.67*Math.sin(a*2+1.3*t);
+      const P=(w:number)=>{
+        const width=w*(w<0?profile.inner:profile.shoulder),roll=width*profile.fold;
+        return orbit(a+.035*roll,base+width*.38+roll*1.23,
+          hh+width*(1-.18*Math.abs(profile.fold)));
+      };
+      return {center:P(0),inner:P(-.88),outer:P(1.35),profile,mask:close*Math.sin(u*Math.PI)**.68};
     };
+    let prev=sample(0);
     for(let i=0;i<42;i++){
-      const a=i/42,b=(i+1)/42,mask=(u:number)=>close*Math.sin(u*Math.PI)**.68;
-      const fa=mask(a),fb=mask(b);
-      const A=P(a,0),B=P(b,0);
-      band(m,P(a,-.88),P(b,-.88),B,A,0x184aff,0x5debff,0,0,fb*.51,fa*.51);
-      band(m,A,B,P(b,1.35),P(a,1.35),0x6bfdff,0x1d42e0,fa*.70,fb*.70,0,0);
-      ray(m,A,B,.12,.12,fa,fb,0x2cc9ff,0xedffff,4.7);
+      const a=i/42,next=sample((i+1)/42),fa=prev.mask,fb=next.mask;
+      const A=prev.center,B=next.center,ca=prev.profile,cb=next.profile;
+      band(m,prev.inner,next.inner,B,A,0x184aff,0x5debff,0,0,fb*(.36+.44*cb.crest),fa*(.36+.44*ca.crest));
+      band(m,A,B,next.outer,prev.outer,0x6bfdff,0x1d42e0,fa*(.47+.49*ca.crest),fb*(.47+.49*cb.crest),0,0);
+      ray(m,A,B,.075+.145*ca.crest*ca.rim,.075+.145*cb.crest*cb.rim,fa,fb,0x2cc9ff,0xedffff,4.7);
+      prev=next;
       if(i%11===5){
         const power=lightning*fa;
-        flare(m,A,[Math.cos(start),0,-Math.sin(start)],1.35,power);
+        const seed=k*97+i*23,angle=start+a*1.95;
+        // A torn, electrically lit halo has branching pressure cracks
+        // rather than identical floating starbursts. The root is fixed
+        // to the moving rim; the branches reach into the surrounding
+        // sky and fade continuously before the wide shot.
+        if(i===27)flare(m,A,[Math.cos(start),0,-Math.sin(start)],.94,power);
+        else if(power>.005){
+          const flicker=.66+.34*Math.sin(t*21+seed01(seed)*TAU)**2;
+          const sign=seed01(seed+1)<.38?-1:1;
+          const rad=7.6+Math.sin(angle*3+1.6*t)*.46,hh=6.70+.67*Math.sin(angle*2+1.3*t);
+          const length=2.1+seed01(seed+2)*1.45,lean=sign*(.21+.28*seed01(seed+3));
+          const endpoint=(u:number,wiggle:number)=>orbit(angle+lean*u+wiggle,
+            rad-sign*length*u,hh-(1.26+seed01(seed+4)*.92)*u+.28*Math.sin(u*Math.PI*1.5));
+          const B=endpoint(.35,sign*(.09+.055*Math.sin(t*11+seed))),C=endpoint(.68,-sign*(.12+.05*Math.sin(t*9+seed))),D=endpoint(1,.035*Math.cos(t*7+seed));
+          const fork=orbit(angle+lean*.76-sign*.21,rad-sign*length*.54,hh-.64-.58*seed01(seed+5));
+          const f=power*flicker;
+          ray(m,A,B,.145,.084,f,f*.94,0x33b8ff,0xf5ffff,4.7);
+          ray(m,B,C,.084,.056,f*.94,f*.79,0x398fff,0xe1ffff,4.4);
+          ray(m,C,D,.056,.003,f*.79,0,0x536dff,0xd7faff,4);
+          ray(m,B,fork,.041,.002,f*.68,0,0x408aff,0xd5faff,4);
+        }
       }
     }
   }
-  // Slim summoned swords fall along arcs through the cloud layer.
-  // Their blades, guards and faceted tips are actual small solids.
+  // The separate summoned blades descend through the cloud layer. The
+  // tip and two bevels are filled facets; the wake extends behind the
+  // same trajectory rather than suggesting unrelated straight streaks.
   for(let i=0;i<9;i++){
-    const a=e.angle+TAU*(i+.22)/9+.40*t;
-    const p=orbit(a,4.2+.67*Math.cos(2*t+i),4.4+.88*Math.sin(t*3+i*1.2));
-    const axis:Point=[.57*Math.cos(a),.84,-.57*Math.sin(a)];
-    const r:Point=[Math.sin(a),0,Math.cos(a)];
-    const tip=offset(p,axis,-1.03),hilt=offset(p,axis,.41);
-    const v=offset(p,axis,.22);
-    const f=close*(.64+.36*lightning);
-    for(const s of [-1,1]){
-      const flank=offset(v,r,s*.15);
-      m.vertex(flank,0x3a70ff,f);m.vertex(tip,0xb0faff,f);m.vertex(v,0xffffff,f);
-      ray(m,hilt,offset(hilt,r,s*.32),.041,.014,f,f,0x4c9aff);
+    const blade=stormBladeDescent(t,i),a=e.angle+blade.angle;
+    const p=orbit(a,blade.radius,blade.height);
+    const axis:Point=[.58*Math.sin(a),.78,.58*Math.cos(a)];
+    const r:Point=[Math.cos(a),0,-Math.sin(a)];
+    const tip=offset(p,axis,-1.16),heel=offset(p,axis,.20),hilt=offset(p,axis,.46);
+    const f=close*blade.strength*(.75+.25*lightning);
+    if(f<.005)continue;
+    for(const side of [-1,1]){
+      const flank=offset(heel,r,side*.19);
+      m.vertex(flank,0x469cff,f*.88);m.vertex(tip,0xe5ffff,f);m.vertex(heel,0xf6ffff,f);
+      ray(m,hilt,offset(hilt,r,side*.33),.045,.007,f*.85,f*.53,0x65dfff,0xcfffff,3.8);
     }
-    ray(m,tip,offset(p,axis,.77),.047,.013,f,f,0x26dfff);
-    ray(m,tip,offset(tip,axis,-1.0),.021,.001,f*.87,0,0x6bdfff);
+    ray(m,tip,offset(p,axis,.79),.042,.016,f,f*.65,0x44dfff,0xf7ffff,3.5);
+    const wake=orbit(a-.13,blade.radius+1.32,blade.height+1.53);
+    ray(m,hilt,wake,.049,.001,f*.87,0,0x528dff,0xa9f3ff,4.0);
   }
   for(let i=0;i<33;i++){
     const a=seed01(i*7)*TAU+.19*t,rad=4.5+seed01(i*17)*3.9;
@@ -112,16 +177,21 @@ export function drawStorm(m:Mesh,e:WindEvent,t:number,side:number,swordTip?:Poin
   const drawIn=smooth((t-1.50)/.39);
   for(let k=0;k<3;k++){
     const start=[.54,3.54,1.58][k]+.17*(t-1.81);
-    const ribbon=(u:number,w:number)=>{
+    const section=(u:number)=>{
       const a=start+u*(k===2?-.25:.65)+.27*Math.sin(u*4.4+t*2+k);
-      const r=u*(k===2?13:21);
+      const r=u*(k===2?13:21),sa=Math.sin(a),ca=Math.cos(a);
       const taper=Math.sin(u*Math.PI*.82)**.72;
       const rag=.84+.18*Math.sin(u*17+k*2)+.10*Math.sin(u*31-t*5);
       const width=(k===2?3.75:3.05)*taper*(.74+white*.55+drawIn*.32);
-      const spread=w*width*(w>0?rag:1.04+.10*Math.sin(u*9+k));
-      const fold=stormSheetFold(u,k,t,red),cross=spread*Math.cos(fold);
-      return P(r*Math.cos(a)-cross*Math.sin(a),r*Math.sin(a)+cross*Math.cos(a),
-        -1.68*u+Math.sin(u*TAU+2*t+k)*u*2.15+w*w*.54*taper+spread*Math.sin(fold));
+      const inner=1.04+.10*Math.sin(u*9+k);
+      const fold=stormSheetFold(u,k,t,red),cf=Math.cos(fold),sf=Math.sin(fold);
+      const depth=-1.68*u+Math.sin(u*TAU+2*t+k)*u*2.15;
+      const ribbon=(w:number)=>{
+        const spread=w*width*(w>0?rag:inner),cross=spread*cf;
+        return P(r*ca-cross*sa,r*sa+cross*ca,
+          depth+w*w*.54*taper+spread*sf);
+      };
+      return {inner:ribbon(-1),center:ribbon(.03),ridge:ribbon(.86),outer:ribbon(1.13)};
     };
     const muted=mix(0x085cff,0x060218,red),lit=mix(0xe4ffff,0x191032,red);
     const edge=mix(0x5deaff,0x6559ce,red);
@@ -131,16 +201,18 @@ export function drawStorm(m:Mesh,e:WindEvent,t:number,side:number,swordTip?:Poin
     const f=(u:number)=>clamp(charge *
       (.85+.22*Math.sin(Math.PI*clamp(u*.92+.04))) *
       (.88+.12*Math.exp(-((u-front)**2)/.027)));
+    const sample=(u:number)=>{
+      const alpha=f(u),crest=alpha*(.38+.62*Math.exp(-((u-front)**2)/.041))*(1-red*.64);
+      return {...section(u),alpha,crest:Math.max(crest,pre(u))};
+    };
+    let prev=sample(0);
     for(let i=0;i<34;i++){
-      const a=i/34,b=(i+1)/34,fa=f(a),fb=f(b);
-      band(m,ribbon(a,-1),ribbon(b,-1),ribbon(b,.03),ribbon(a,.03),
-        muted,lit,fa*.20,fb*.20,fb,fa);
-      band(m,ribbon(a,.03),ribbon(b,.03),ribbon(b,.86),ribbon(a,.86),
-        lit,edge,fa,fb,fb*.72,fa*.72);
-      band(m,ribbon(a,.86),ribbon(b,.86),ribbon(b,1.13),ribbon(a,1.13),
-        edge,muted,fa*.72,fb*.72,0,0);
-      const crest=(u:number)=>f(u)*(.38+.62*Math.exp(-((u-front)**2)/.041))*(1-red*.64);
-      ray(m,ribbon(a,.86),ribbon(b,.86),.065,.047,Math.max(crest(a),pre(a)),Math.max(crest(b),pre(b)),edge,mix(0xf4ffff,0x8c7cfa,red),3);
+      const next=sample((i+1)/34),fa=prev.alpha,fb=next.alpha;
+      band(m,prev.inner,next.inner,next.center,prev.center,muted,lit,fa*.20,fb*.20,fb,fa);
+      band(m,prev.center,next.center,next.ridge,prev.ridge,lit,edge,fa,fb,fb*.72,fa*.72);
+      band(m,prev.ridge,next.ridge,next.outer,prev.outer,edge,muted,fa*.72,fb*.72,0,0);
+      ray(m,prev.ridge,next.ridge,.065,.047,prev.crest,next.crest,edge,mix(0xf4ffff,0x8c7cfa,red),3);
+      prev=next;
     }
   }
   // At the periphery, broad wind surfaces curl in toward the sword in
@@ -150,24 +222,30 @@ export function drawStorm(m:Mesh,e:WindEvent,t:number,side:number,swordTip?:Poin
   if(curtain.power>.003){
     for(let k=0;k<2;k++){
       const a0=(k===0?-.44:2.60)+.17*curtain.inward;
-      const path=(u:number,w:number):Point=>{
+      const section=(u:number)=>{
         const a=a0+(k===0?1.26:-1.17)*u+.10*Math.sin(u*4.5+t*2.7);
         const r=(7.1+u*19.4)*(1-.20*curtain.inward);
         const width=(2.65+1.15*u)*Math.sin(Math.PI*u)**.73;
-        const cross=w*width;
         const twist=(k===0?1:-1)*(.27+.67*curtain.fold)*Math.sin(u*Math.PI*.85);
-        return P(r*Math.cos(a)-cross*Math.sin(a)*Math.cos(twist),
-          r*Math.sin(a)+cross*Math.cos(a)*Math.cos(twist),
-          -3.2-4.1*u+1.1*Math.sin(u*5.2+k)+cross*Math.sin(twist));
+        const sa=Math.sin(a),ca=Math.cos(a),ct=Math.cos(twist),st=Math.sin(twist);
+        const depth=-3.2-4.1*u+1.1*Math.sin(u*5.2+k);
+        const path=(w:number):Point=>{
+          const cross=w*width;
+          return P(r*ca-cross*sa*ct,r*sa+cross*ca*ct,depth+cross*st);
+        };
+        return {inner:path(-1),ridge:path(-.10),shoulder:path(.47),outer:path(1)};
       };
       const f=(u:number)=>curtain.power*Math.sin(Math.PI*u)**.68*
         (.24+.36*Math.exp(-((u-(1.14-.99*curtain.inward))**2)/.115));
       const deep=mix(0x123dc2,0x211144,red),rim=mix(0x7be6ff,0x9871dc,red);
+      const sample=(u:number)=>({...section(u),alpha:f(u)});
+      let prev=sample(0);
       for(let j=0;j<24;j++){
-        const a=j/24,b=(j+1)/24,fa=f(a),fb=f(b);
-        band(m,path(a,-1),path(b,-1),path(b,-.10),path(a,-.10),deep,rim,0,0,fb*.64,fa*.64);
-        band(m,path(a,-.10),path(b,-.10),path(b,.47),path(a,.47),rim,rim,fa*.64,fb*.64,fb*.31,fa*.31);
-        band(m,path(a,.47),path(b,.47),path(b,1),path(a,1),rim,deep,fa*.31,fb*.31,0,0);
+        const next=sample((j+1)/24),fa=prev.alpha,fb=next.alpha;
+        band(m,prev.inner,next.inner,next.ridge,prev.ridge,deep,rim,0,0,fb*.64,fa*.64);
+        band(m,prev.ridge,next.ridge,next.shoulder,prev.shoulder,rim,rim,fa*.64,fb*.64,fb*.31,fa*.31);
+        band(m,prev.shoulder,next.shoulder,next.outer,prev.outer,rim,deep,fa*.31,fb*.31,0,0);
+        prev=next;
       }
     }
   }
@@ -178,19 +256,26 @@ export function drawStorm(m:Mesh,e:WindEvent,t:number,side:number,swordTip?:Poin
     const radius=1.1+u*(j?10:17);
     const power=energy*smooth(u/.15)*(1-smooth((u-.61)/.39));
     if(power<.005)continue;
-    const path=(a:number,w:number):Point=>{
-      const r=radius+w+.08*Math.sin(a*11+t*4);
+    const path=(a:number,w:number,cue:ReturnType<typeof stormRingProfile>):Point=>{
+      const cross=w*cue.spread;
+      const r=radius+cross*Math.cos(cue.twist)+.08*Math.sin(a*11+t*4)+.24*cue.u*Math.sin(a*5+t*4);
       const x=Math.cos(a)*r,y=Math.sin(a)*r*(j?.31:.57);
       const k=j?.36:.74;
       return P(x*Math.cos(k)-y*Math.sin(k),x*Math.sin(k)+y*Math.cos(k),
-        Math.sin(a)*r*.38-.18);
+        Math.sin(a)*r*.38-.18+cross*cue.fold);
     };
     for(let i=0;i<80;i++){
       const a=i*TAU/80+t*.32,b=a+TAU/80;
-      const f=power*(.35+.65*Math.sin(a*3+t*4)**2);
-      band(m,path(a,-1.5),path(b,-1.5),path(b,0),path(a,0),0x202ae8,0x1bc5ff,0,0,.68*f,.70*f);
-      ray(m,path(a,0),path(b,0),.115,.10,f,f,j?0x657cff:0x25dfff);
-      if(i%13===4)flare(m,path(a,0),R,.96,f);
+      const A=stormRingProfile(t,a,j),B=stormRingProfile(t,b,j);
+      const f=power*A.crest,g=power*B.crest;
+      const edge=mix(j?0x657cff:0x25dfff,0x6853ac,A.red);
+      const base=mix(0x202ae8,0x211144,A.red),lip=mix(0x1bc5ff,0x5b4aa4,A.red);
+      // b=a+TAU/80 is not bitwise the next segment's a; share only
+      // these two points within the segment, retaining the original math.
+      const left=path(a,0,A),right=path(b,0,B);
+      band(m,path(a,-1.5,A),path(b,-1.5,B),right,left,base,lip,0,0,.68*g*B.brightness,.70*f*A.brightness);
+      ray(m,left,right,.115*A.spread,.10*B.spread,f,f,edge,mix(0xf0ffff,0xcac1f7,A.red),3.5);
+      if(i%13===4)flare(m,left,R,.96,f,edge,mix(0xfffce4,0xded6ff,A.red),1.25);
     }
   }
   if(beam>.001){
@@ -198,7 +283,10 @@ export function drawStorm(m:Mesh,e:WindEvent,t:number,side:number,swordTip?:Poin
     const dist=12+pull*8;
     const shear=smooth((t-1.94)/.53);
     const w=3.48+1.98*white-1.76*shear;
-    const dx=-.66+.11*shear,dy=Math.sqrt(1-dx*dx);
+    // The world incision goes away from the caster on the selected
+    // cinematic side. Keep the sky blade on that corresponding screen
+    // side instead of always drawing it toward upper-left.
+    const dx=side*(-.66+.11*shear),dy=Math.sqrt(1-dx*dx);
     const S=(s:number,u:number,depth=0)=>P(dx*dist*u+dy*w*s*u,dy*dist*u-dx*w*s*u,depth*u);
     const palette=[0x24158f,0x4a92ff,0xc0ffff,0xffffff,0x67d9ff,0x6d80ff,0x24158f];
     const ruby=[0x05022a,0x2a0948,0xd20029,0xff0534,0xff6881,0x730535,0x17022d];

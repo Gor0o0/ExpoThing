@@ -1,8 +1,9 @@
-import { height, crystalPositions, travelCrystal, radius, satelliteBounds, satelliteDry, hubTravelGate, isletTravelGate, travelIsletBounds, travelIsletDry } from './island';
+import { height, crystalPositions, travelCrystal, hubTravelGate, isletTravelGate } from './island';
 
 // Prototype of two separated travel zones. The chosen destination is
 // deliberately session-only; loading or normal defeat starts on mainland.
-export type TravelZone='mainland'|'islet';
+import {worldContains,worldDryGround,type TravelZone} from './world-regions';
+export type {TravelZone} from './world-regions';
 export const TRAVEL_COOLDOWN=.75;
 export const travelCrystalIndex=crystalPositions.indexOf(travelCrystal);
 export const travelCrystalBit=travelCrystalIndex>=0?1<<travelCrystalIndex:0;
@@ -18,8 +19,8 @@ export function travelArrival(zone:TravelZone){
 export function travelBounds(zone:TravelZone,x:number,z:number){
   // The earlier east islet remains part of the mainland exploration area;
   // the new south island is deliberately not joined by a walkable corridor.
-  return zone==='islet'?travelIsletBounds(x,z):radius(x,z)<52||satelliteBounds(x,z);
+  return worldContains(zone,x,z);
 }
 export function travelDryGround(zone:TravelZone,x:number,z:number){
-  return zone==='islet'?travelIsletDry(x,z):radius(x,z)<46||satelliteDry(x,z);
+  return worldDryGround(zone,x,z);
 }

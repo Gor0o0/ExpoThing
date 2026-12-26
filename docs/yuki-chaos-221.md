@@ -1,0 +1,3 @@
+# Chaos gesture 0.0.221
+Mixed Prayer now has its own braced gathering and asymmetric leg and arm sweep, based on the visible caster pose around 23.5–24.1s of the supplied silent reference. The caster stays still while all consequences occur at the distant selected target. It is not a copy of the visual assets. Purity and other skills retain their pose logic.
+In the real isolated 220 vs candidate direct WebGL capture, 22 samples each, whole state and draw/submission count identical, peak 268428 and total 5349054 in each, pixel differences only during mixed release at samples 9–19; target exactly 8m, HP20→16 from two selections and Chaos. Targeted tests at four update rates pass; no changes to gameplay/input/network/audio.

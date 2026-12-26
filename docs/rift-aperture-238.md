@@ -1,0 +1,3 @@
+# Nested aperture at the cut
+
+The silent Cartethyia reference around 52s shows several hard geometric light edges in the explosion. The dominant tilted square now unfolds its own inner and outer bevel: the original four glowing corners and main edge stay in place, while a second thin silver-blue edge sits slightly farther back and its highlight travels along the perimeter. The cross-break, other gates, terrain, camera, ink frames, ground incision, fragments, timings and damage stay unchanged. Exact old/new counts in 3,984 direct meshes, only 240 changed references at most; 54 matched real WebGL frames with identical gameplay, draw count and index/vertex budgets.

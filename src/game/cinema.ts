@@ -1,5 +1,5 @@
 import { clamp, type Point } from './mesh';
-import { height, houses, mills, platforms, trees, platformBodyDepth, platformBodyRadius } from './island';
+import { height, cottagePlots, mills, platforms, trees, platformBodyDepth, platformBodyRadius } from './island';
 import { mixPose, smooth, ULT_DURATION, ULT_IMPACT } from './animation';
 import { riftBeat, WORLD_RETURN } from './rift';
 import { SKY_PULL } from './storm';
@@ -7,12 +7,17 @@ import { SKY_PULL } from './storm';
 export type Shot = {eye: Point; target: Point; roll: number; fov: number};
 export type Origin = {x:number;y:number;z:number;angle:number};
 const arc=(angle:number)=>Math.atan2(Math.sin(angle),Math.cos(angle));
+// Keep the final wide shot and the drawn-world shot on the same side of
+// the cast axis. Before 0.0.197 the lens crossed from the front quarter
+// to the rear quarter at the hard cut, visibly reversing the character.
+const STORM_EXIT_ANGLE=1.27;
+export const ruptureHeading=(angle:number,side:number,reveal:number,pull:number,recoil:number)=>
+  angle+side*(STORM_EXIT_ANGLE+.43+.035*reveal+.030*pull-.022*recoil);
 
 // Pick once, before the cut, so a nearby canopy cannot flip the lens while
 // the slash is in progress. Test the actual eye path up to the actor.
 export function chooseSide(p:Origin){
-  const score=(side:number)=>{
-    const a=p.angle+Math.PI-side*.94;
+  const score=(a:number)=>{
     let cost=0;
     for(let i=1;i<=9;i++){
       const u=i/9,d=6.9*u,x=p.x+Math.sin(a)*d,z=p.z+Math.cos(a)*d,y=p.y+1+2.7*u;
@@ -20,14 +25,17 @@ export function chooseSide(p:Origin){
         cost+=Math.max(0,r+.52-Math.hypot(x-ox,z-oz))*scale*u;
       };
       for(const [x,z,r] of trees)wall(x,z,3.8*r,1.1);
-      for(const [x,z] of houses)wall(x,z,2.7,1.5);
+      for(const p of cottagePlots)wall(p.x,p.z,p.r+.44,1.5);
       for(const [x,z,r] of mills)wall(x,z,3*r,1.5);
       for(const q of platforms)if(y<q.y+.36&&y>q.y-platformBodyDepth(q)-.35)wall(q.x,q.z,platformBodyRadius(q,y),3);
       cost+=Math.max(0,height(x,z)+.6-y)*3;
     }
     return cost;
   };
-  return score(-1)<=score(1)?-1:1;
+  // Prefer the established side when both new paths are viable; score the
+  // new physical camera corridor as well as the old exit corridor.
+  const cost=(side:number)=>score(ruptureHeading(p.angle,side,1,1,0))+.55*score(p.angle+Math.PI-side*.94);
+  return cost(-1)<=cost(1)?-1:1;
 }
 
 // The first three cuts share the actual animated origin and change the
@@ -62,7 +70,11 @@ export function stormShot(p:Origin,age:number,side:number,lift:number):Shot{
   const pull=smooth((age-SKY_PULL)/.55),rush=smooth((age-2.25)/.53);
   const a=angle+side*(.96+.12*pull+.19*rush),d=8.94+6.78*pull-3.65*rush;
   const eye:Point=[x+Math.sin(a)*d,y+2.9+3.3*pull-.43*rush,z+Math.cos(a)*d];
-  const target:Point=[x-Math.cos(a)*d*.046,y+3.45+d*(.135+.11*rush),z+Math.sin(a)*d*.046];
+  // During the monochrome impact the lens rises a little farther, letting
+  // the silhouette leave through the lower edge beneath the passing brush.
+  // This is a framing move only; the character pose cuts are unchanged.
+  const inkExit=.62*smooth((age-2.77)/.24)*(1-smooth((age-3.08)/.19));
+  const target:Point=[x-Math.cos(a)*d*.046,y+3.45+d*(.135+.11*rush)+inkExit,z+Math.sin(a)*d*.046];
   return {eye,target,fov:1.06-.10*pull-.04*rush,roll:-.15+.28*pull-.17*rush};
 }
 
@@ -91,24 +103,24 @@ export function ruptureShot(p:Origin,age:number,side:number,idle:Shot):Shot{
   const pull=smooth((time-.12)/.77);
   const recovery=ultimateRecoveryBeat(age),rest=recovery.orbit;
   const following=1-recovery.lens;
-  const d=5.28+.28*reveal-.63*strike+.36*recoil+1.09*pull;
+  const d=5.75+.28*reveal-.63*strike+.36*recoil+1.09*pull;
   // The lens is *beside* the cut. One end remains at the actor and the
   // distant seal stays in the opposite third. Return around, not through,
   // the avatar even when the user has rotated the camera by 180 degrees.
-  const phi=p.angle+Math.PI-side*(.96-.034*reveal-.14*pull+.04*recoil);
+  const phi=ruptureHeading(p.angle,side,reveal,pull,recoil);
   const idleAngle=Math.atan2(idle.eye[0]-p.x,idle.eye[2]-p.z);
   const a=phi+arc(idleAngle-phi)*rest;
   const radius=mixPose(d,Math.hypot(idle.eye[0]-p.x,idle.eye[2]-p.z),rest);
   const x=p.x+Math.sin(a)*radius,z=p.z+Math.cos(a)*radius;
   const y=p.y+3.06-.18*reveal+.48*recoil+1.03*pull;
   const eye:Point=[x,Math.max(mixPose(y,idle.eye[1],rest),height(x,z)+.53),z];
-  const depth=2.63+.46*pull;
+  const depth=3.10+.46*pull;
   const target:Point=[
     mixPose(p.x+Math.sin(p.angle)*depth,idle.target[0],recovery.focus),
     mixPose(p.y+1.46+.15*pull+.04*strike,idle.target[1],recovery.focus),
     mixPose(p.z+Math.cos(p.angle)*depth,idle.target[2],recovery.focus)
   ];
   const kick=Math.sin(clamp(time/.34)*Math.PI*2)*recoil;
-  return {eye,target,roll:mixPose(side*(.038-.017*reveal+.035*kick),idle.roll,recovery.lens),
+  return {eye,target,roll:mixPose(side*(-.10+.045*reveal+.035*kick),idle.roll,recovery.lens),
     fov:idle.fov+following*(-.055+.056*strike+.105*pull)};
 }

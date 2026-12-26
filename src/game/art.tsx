@@ -1,7 +1,15 @@
-import Svg, { Circle, Path, G, Ellipse } from 'react-native-svg';
-import { crystalPositions, platforms, houses, trees, pathX, windStation, satelliteLift, puzzleMechanisms, traversalTrial, trialCheckpoints, hubTravelGate, isletTravelGate, travelIslet, travelCrystal, travelTrees } from './island';
+import {AMBER_CAMP,AMBER_SATCHEL,type AmberQuest} from './amber-camp';
+import {TERRACE_WIND_ROUTES} from './terrace-wind';
+import {EAST_LANTERNS,type EastLanternProgress} from './east-lanterns';
+import {ISLET_VANES,vaneHeading,vaneAligned} from './islet-vanes';
+import { WIND_CACHE_START,WIND_CACHE_RING,type WindCacheProgress } from './wind-cache';
+import { NORTH_SENTRY,NORTH_TRIAL,type NorthQuest } from './northern-watch';
+import { COMBAT_TRIAL } from './combat-trial';
+import Svg, { Circle, Path, G, Ellipse, Defs, ClipPath } from 'react-native-svg';
+import { westValleyTrees, northTerraceStones, eastRangeTrees, crystalPositions, platforms, houses, trees, pathX, windStation, satelliteLift, puzzleMechanisms, traversalTrial, trialCheckpoints, hubTravelGate, isletTravelGate, travelCrystal, travelTrees } from './island';
 import type { EnemyMarker } from './minimap';
-import { satelliteCoastPath, travelCoastPath, crystalPublic } from './exploration-map';
+import { mapX,mapY,westValleyCoastPath,westValleyTrailPath,coastPath,northTerraceCoastPath,northTerraceTrailPath,eastRangeCoastPath, eastRangeTrailPath, satelliteCoastPath, travelCoastPath, crystalPublic } from './exploration-map';
+import {regionForPosition} from './world-regions';
 import { KEEPER, type KeeperQuest } from './quest';
 import { MECHANIC, type MechanicQuest } from './mechanic';
 import { LEIA, type ObservationQuest } from './observation';
@@ -18,29 +26,74 @@ export function MapArt({
   yaw,
   collected,
   enemyMarkers,
-  keeperQuest='offered',mainComplete=false,stationActive=false,mechanicQuest='offered',puzzleMask=0,trialActive=false,trialNext=-1,trialCompleted=false,observationQuest='offered',travelZone='mainland',
+  keeperQuest='offered',mainComplete=false,stationActive=false,mechanicQuest='offered',puzzleMask=0,trialActive=false,trialNext=-1,trialCompleted=false,combatTrialCompleted=false,combatTrialActive=false,observationQuest='offered',northQuest,northMask=0,windCacheProgress='hidden',windCacheActive=false,isletVanes=0,eastLanterns={seen:0,lit:0},amberQuest='hidden',travelZone='mainland',
 }: {
   x: number;
   z: number;
   yaw: number;
   collected: number;
   enemyMarkers:readonly EnemyMarker[];
-  keeperQuest?:KeeperQuest;mainComplete?:boolean;stationActive?:boolean;mechanicQuest?:MechanicQuest;puzzleMask?:number;trialActive?:boolean;trialNext?:number;trialCompleted?:boolean;observationQuest?:ObservationQuest;travelZone?:TravelZone;
+  keeperQuest?:KeeperQuest;mainComplete?:boolean;stationActive?:boolean;mechanicQuest?:MechanicQuest;puzzleMask?:number;trialActive?:boolean;trialNext?:number;trialCompleted?:boolean;combatTrialCompleted?:boolean;combatTrialActive?:boolean;observationQuest?:ObservationQuest;northQuest?:NorthQuest;northMask?:number;windCacheProgress?:WindCacheProgress;windCacheActive?:boolean;isletVanes?:number;eastLanterns?:EastLanternProgress;amberQuest?:AmberQuest;travelZone?:TravelZone;
 }) {
   // The new shore is small and near the edge of the full map. Use the
   // same genuine coastline locally so the player/exit never run out of
   // the circular minimap; opening the map still shows the entire world.
-  if(travelZone==='islet'){
-    const X=(a:number)=>52+(a-travelIslet.x)*5.5,Z=(b:number)=>52+(b-travelIslet.z)*5.5;
+  const region=regionForPosition(travelZone,x,z);
+  const local=region.minimap;
+  if(travelZone==='islet'&&local){
+    const X=(a:number)=>52+(a-local.x)*local.scale,Z=(b:number)=>52+(b-local.z)*local.scale;
     return <Svg width="100%" height="100%" viewBox="0 0 104 104">
       <Circle cx="52" cy="52" r="51" fill="#438fb7" stroke="#fff4cc" strokeWidth="2"/>
       <Circle cx="52" cy="52" r="48.5" fill="#6ecfd2"/>
-      <Path d={travelCoastPath} transform="translate(52 52) scale(5.5) translate(-56 -117)" fill="#aad471" stroke="#ffe0a6" strokeWidth=".52"/>
+      <Path d={travelCoastPath} transform={`translate(52 52) scale(${local.scale}) translate(${-mapX(local.x)} ${-mapY(local.z)})`} fill="#aad471" stroke="#ffe0a6" strokeWidth=".52"/>
       <Path d={`M${X(isletTravelGate.x)} ${Z(isletTravelGate.z)}L${X(travelCrystal.x)} ${Z(travelCrystal.z)}`} fill="none" stroke="#fff3bc" strokeWidth="2.1" strokeLinecap="round"/>
       {travelTrees.map((p,i)=><Circle key={'travel-tree-'+i} cx={X(p.x)} cy={Z(p.z)} r="3" fill="#499d67"/>)}
       <G transform={`translate(${X(isletTravelGate.x)} ${Z(isletTravelGate.z)})`}><Circle r="4.3" fill="#d8fbef" stroke="#fff6d8" strokeWidth="1.1"/><Path d="M-1.8 2V-.25A1.8 1.8 0 0 1 1.8 -.25V2" fill="none" stroke="#246372" strokeWidth="1"/></G>
       {mainComplete&&!(collected&travelCrystalBit)?<Path d={`M${X(travelCrystal.x)} ${Z(travelCrystal.z)-3.4}l2.8 3.4-2.8 3.4-2.8-3.4Z`} fill="#13caff" stroke="#fff" strokeWidth="1.1"/>:null}
+      {mainComplete&&ISLET_VANES.map((p,i)=><G key={'islet-vane-'+i} id={'minimap-islet-vane-'+i} transform={`translate(${X(p.x)} ${Z(p.z)}) rotate(${vaneHeading(isletVanes,i)*90})`}><Circle r="4.3" fill={vaneAligned(isletVanes,i)?'#76c489':'#e9bc65'} stroke="#fff9dc" strokeWidth="1"/><Path d="M0 -3L2 0H.8V2.6H-.8V0H-2Z" fill="#315e65"/></G>)}
       <G id="minimap-travel-player" transform={`translate(${X(x)} ${Z(z)}) rotate(${yaw*180/Math.PI})`}><Path d="M0 -7L5 4 0 2 -5 4Z" fill="#223759" stroke="white" strokeWidth="1.7" strokeLinejoin="round"/></G>
+    </Svg>;
+  }
+  if(region.id==='west-valley'&&local){
+    const X=(a:number)=>52+(a-local.x)*local.scale,Z=(b:number)=>52+(b-local.z)*local.scale;
+    const transform=`translate(52 52) scale(${local.scale}) translate(${-mapX(local.x)} ${-mapY(local.z)})`;
+    return <Svg width="100%" height="100%" viewBox="0 0 104 104">
+      <Circle cx="52" cy="52" r="51" fill="#438fb7" stroke="#fff4cc" strokeWidth="2"/>
+      <Circle cx="52" cy="52" r="48.5" fill="#6ecfd2"/>
+      <Defs><ClipPath id="west-region-mask"><Circle cx="52" cy="52" r="48.5"/></ClipPath></Defs>
+      <G clipPath="url(#west-region-mask)">
+        <Path d={coastPath} transform={transform} fill="#aad471" stroke="#ffe0a6" strokeWidth=".65"/>
+        <Path d={westValleyCoastPath} transform={transform} fill="#b9c77c" stroke="#ffe0a6" strokeWidth=".65"/>
+        <Path d={westValleyTrailPath} transform={transform} fill="none" stroke="#fff3bc" strokeWidth=".65" strokeLinecap="round"/>
+        {westValleyTrees.map((p,i)=><Circle key={'west-tree-'+i} cx={X(p.x)} cy={Z(p.z)} r="2" fill="#c6a755"/>)}
+        {amberQuest!=='hidden'?<G id="minimap-amber-camp" transform={`translate(${X(AMBER_CAMP.x)} ${Z(AMBER_CAMP.z)})`}><Circle r="3.3" fill={amberQuest==='complete'?'#76c489':'#ffe6a4'} stroke="#fff9dc" strokeWidth=".8"/><Path d="M-1.6 1.4L0 -1.8 1.6 1.4Z" fill="#795539"/></G>:null}
+        {amberQuest==='seeking'?<G id="minimap-amber-satchel" transform={`translate(${X(AMBER_SATCHEL.x)} ${Z(AMBER_SATCHEL.z)})`}><Circle r="3.3" fill="#ffe6a4" stroke="#fff9dc" strokeWidth=".8"/><Path d="M-1.6 -.8H1.6V1.6H-1.6Z M-.8 -.8V-1.7H.8V-.8" stroke="#795539" fill="#795539" strokeWidth=".6"/></G>:null}
+        <G id="minimap-west-valley-player" transform={`translate(${X(x)} ${Z(z)}) rotate(${yaw*180/Math.PI})`}><Path d="M0 -7L5 4 0 2 -5 4Z" fill="#223759" stroke="white" strokeWidth="1.7" strokeLinejoin="round"/></G>
+      </G>
+      <Path d="M52 0L56 8 52 6 48 8Z" fill="#fff5c9"/>
+    </Svg>;
+  }
+  // Keep the new connected region's player within the round local map
+  // instead of squeezing the old mainland scale past its former edge.
+  if((region.id==='east-range'||region.id==='north-terraces')&&local){
+    const X=(a:number)=>52+(a-local.x)*local.scale,Z=(b:number)=>52+(b-local.z)*local.scale;
+    const transform=`translate(52 52) scale(${local.scale}) translate(${-mapX(local.x)} ${-mapY(local.z)})`;
+    return <Svg width="100%" height="100%" viewBox="0 0 104 104">
+      <Circle cx="52" cy="52" r="51" fill="#438fb7" stroke="#fff4cc" strokeWidth="2"/>
+      <Circle cx="52" cy="52" r="48.5" fill="#6ecfd2"/>
+      <Defs><ClipPath id="local-region-mask"><Circle cx="52" cy="52" r="48.5"/></ClipPath></Defs>
+      <G clipPath="url(#local-region-mask)">
+      <Path d={eastRangeCoastPath} transform={transform} fill="#aad471" stroke="#ffe0a6" strokeWidth=".65"/>
+      <Path d={northTerraceCoastPath} transform={transform} fill="#b9bd87" stroke="#ffe0a6" strokeWidth=".65"/>
+      <Path d={eastRangeTrailPath} transform={transform} fill="none" stroke="#fff3bc" strokeWidth=".65" strokeLinecap="round"/>
+      <Path d={northTerraceTrailPath} transform={transform} fill="none" stroke="#fff3bc" strokeWidth=".65" strokeLinecap="round"/>
+      {northTerraceStones.filter(p=>Math.hypot(X(p.x)-52,Z(p.z)-52)<44).map((p,i)=><Circle key={'terrace-rock-'+i} cx={X(p.x)} cy={Z(p.z)} r="1.8" fill="#809796"/>)}
+      {eastRangeTrees.map((p,i)=><Circle key={'east-tree-'+i} cx={X(p.x)} cy={Z(p.z)} r="2.1" fill="#499d67"/>)}
+      {TERRACE_WIND_ROUTES.map(p=><G key={p.id} id={'minimap-'+p.id} transform={`translate(${X(p.x)} ${Z(p.z)})`}><Circle r="3.4" fill="#9ee3d6" stroke="#fff9dc" strokeWidth=".8"/><Path d="M-1.1 1.5V-.2L0 -1.7 1.1 -.2V1.5M-.6 .4L0 -.4 .6 .4" fill="none" stroke="#286c76" strokeWidth=".75" strokeLinecap="round"/></G>)}
+      {EAST_LANTERNS.map((p,i)=>eastLanterns.seen&(1<<i)?<G key={'east-lantern-'+i} id={'minimap-east-lantern-'+i} transform={`translate(${X(p.x)} ${Z(p.z)})`}><Circle r="3.2" fill={eastLanterns.lit&(1<<i)?'#76c489':'#ffe6a4'} stroke="#fff9dc" strokeWidth=".8"/><Path d="M0 -2L1.2 .3 0 1.5 -1.2 .3Z" fill="#286c76"/></G>:null)}
+      <G id={region.id==='north-terraces'?'minimap-north-terraces-player':'minimap-east-range-player'} transform={`translate(${X(x)} ${Z(z)}) rotate(${yaw*180/Math.PI})`}><Path d="M0 -7L5 4 0 2 -5 4Z" fill="#223759" stroke="white" strokeWidth="1.7" strokeLinejoin="round"/></G>
+      </G>
+      <Path d="M52 0L56 8 52 6 48 8Z" fill="#fff5c9"/>
     </Svg>;
   }
   return (
@@ -55,8 +108,10 @@ export function MapArt({
           stroke="#ffe0a6"
           strokeWidth="4"
         />
-        <Path d={satelliteCoastPath} transform="translate(-4 -4)" fill="#aad471" stroke="#ffe0a6" strokeWidth="2"/>
-        <Path d={travelCoastPath} transform="translate(-4 -4)" fill="#aad471" stroke="#ffe0a6" strokeWidth="1.5"/>
+        <Path d={northTerraceCoastPath} transform={`translate(${52-mapX(0)} ${52-mapY(0)})`} fill="#b9bd87" stroke="#ffe0a6" strokeWidth="1.5"/>
+        <Path d={eastRangeCoastPath} transform={`translate(${52-mapX(0)} ${52-mapY(0)})`} fill="#aad471" stroke="#ffe0a6" strokeWidth="1.5"/>
+        <Path d={satelliteCoastPath} transform={`translate(${52-mapX(0)} ${52-mapY(0)})`} fill="#aad471" stroke="#ffe0a6" strokeWidth="2"/>
+        <Path d={travelCoastPath} transform={`translate(${52-mapX(0)} ${52-mapY(0)})`} fill="#aad471" stroke="#ffe0a6" strokeWidth="1.5"/>
         <Circle cx={satelliteLift.x+52} cy={satelliteLift.z+52} r="1.7" fill="#baf3dd" stroke="#fff4cc" strokeWidth=".65"/>
         <Path d="M18 45Q14 28 35 23L40 42 32 67 18 63ZM64 20L78 21 87 36 76 48 59 40Z" fill="#7ebf72" />
         <Path d={route} fill="none" stroke="#fff3bc" strokeWidth="2.7" />
@@ -94,7 +149,7 @@ export function MapArt({
           <Path d="M0 -1.7L0 .2M0 1.5L0 1.7" stroke="#fff" strokeWidth="1.2" strokeLinecap="round"/>
         </G>
         <G transform={`translate(${52+LEIA.x} ${52+LEIA.z})`}>
-          <Circle r="2.5" fill={observationQuest==='complete'?'#75ad88':observationQuest==='return'?'#fff5c8':'#c9982c'} stroke="#fff9e0" strokeWidth=".7"/>
+          <Circle r="2.5" fill={observationQuest==='complete'?(northQuest==='offered'||northQuest==='return'?'#fff5c8':northQuest==='seeking'?'#c9982c':'#75ad88'):observationQuest==='return'?'#fff5c8':'#c9982c'} stroke="#fff9e0" strokeWidth=".7"/>
           <Path d="M-1.15 1.05L0 -1.30 1.15 1.05" stroke="#fff" fill="none" strokeWidth=".75" strokeLinecap="round"/>
         </G>
         {puzzleMechanisms.map((p,i)=><G key={'puzzle-'+i} transform={`translate(${52+p.x} ${52+p.z})`}>
@@ -105,17 +160,28 @@ export function MapArt({
           <Circle r="1.9" fill={trialCompleted?'#76c489':'#d2b87d'} stroke="#fff6d8" strokeWidth=".65"/>
           <Path d="M-.65 1.1V-1.05M-.65 -1.05L.95 -.65 -.65 -.15" fill="none" stroke="#315e65" strokeWidth=".55" strokeLinecap="round"/>
         </G>
+        <G id="minimap-combat-trial" transform={`translate(${52+COMBAT_TRIAL.startX} ${52+COMBAT_TRIAL.startZ})`}>
+          <Circle r="2.3" fill={combatTrialActive||observationQuest==='complete'&&northQuest==='seeking'&&!(northMask&NORTH_TRIAL)?'#ffde99':combatTrialCompleted?'#76c489':'#d89b67'} stroke="#fff6d8" strokeWidth=".65"/>
+          <Path d="M-1.15 -1.15L1.15 1.15M1.15 -1.15L-1.15 1.15" stroke="#573d49" strokeWidth=".65" strokeLinecap="round"/>
+        </G>
         {trialActive&&trialCheckpoints[trialNext]?<Circle cx={52+trialCheckpoints[trialNext].x} cy={52+trialCheckpoints[trialNext].z} r="2.25" fill="#ffe5a0" stroke="#437f80" strokeWidth=".7"/>:null}
         {[hubTravelGate,...(mainComplete?[isletTravelGate]:[])].map((p,i)=><G key={'travel-'+i} transform={`translate(${52+p.x} ${52+p.z})`}>
           <Circle r="2.05" fill={mainComplete?'#d8fbef':'#8fa6a1'} stroke="#fff6d8" strokeWidth=".65"/>
           <Path d="M-1 1V-.18A1 1 0 0 1 1 -.18V1" fill="none" stroke="#246372" strokeWidth=".55" strokeLinecap="round"/>
         </G>)}
+        {windCacheProgress!=='hidden'?<G id="minimap-wind-cache" transform={`translate(${52+WIND_CACHE_START.x} ${52+WIND_CACHE_START.z})`}>
+          <Circle r="2.2" fill={windCacheProgress==='complete'?'#76c489':windCacheActive?'#ffde99':'#63a9aa'} stroke="#fff6d8" strokeWidth=".65"/>
+          <Path d="M-1.1 .6Q-.4 -1.45 1.1 -.5M-.7 .95Q0 -.2 1 .55" stroke="#1b5b67" strokeWidth=".55" fill="none" strokeLinecap="round"/>
+        </G>:null}
+        {windCacheActive&&windCacheProgress!=='complete'?<G id="minimap-wind-cache-target" transform={`translate(${52+WIND_CACHE_RING.x} ${52+WIND_CACHE_RING.z})`}>
+          <Circle r="2.6" fill="none" stroke="#fff4b8" strokeWidth=".75"/><Circle r="1.0" fill="#6ce2dc" stroke="#effffb" strokeWidth=".5"/>
+        </G>:null}
         {enemyMarkers.map(e=>(
           <G key={'spirit-'+e.id} transform={`translate(${52+e.x} ${52+e.z})`}>
-            {e.kind==='sentry'?<G><Circle r="3.3" fill="#438d78" stroke="#ffe8bb" strokeWidth="1.1"/><Path d="M0 -2L1.8 0 0 2 -1.8 0Z" fill="#c4f4cf" stroke="#325f66" strokeWidth=".55"/></G>:<G><Circle r="3.3" fill="#61327b" stroke="#f8e9ff" strokeWidth="1.25"/><Circle r="1.75" fill="#bd72ff"/></G>}
+            {e.kind==='sentry'?<G><Circle r="3.3" fill={observationQuest==='complete'&&northQuest==='seeking'&&!(northMask&NORTH_SENTRY)?'#ffde99':'#438d78'} stroke="#ffe8bb" strokeWidth="1.1"/><Path d="M0 -2L1.8 0 0 2 -1.8 0Z" fill="#c4f4cf" stroke="#325f66" strokeWidth=".55"/></G>:<G><Circle r="3.3" fill="#61327b" stroke="#f8e9ff" strokeWidth="1.25"/><Circle r="1.75" fill="#bd72ff"/></G>}
           </G>
         ))}
-        <G transform={`translate(${52 + x} ${52 + z}) rotate(${(yaw * 180) / Math.PI})`}>
+        <G id="minimap-player" transform={`translate(${52 + x} ${52 + z}) rotate(${(yaw * 180) / Math.PI})`}>
           <Path
             d="M0 -10 L7 6 0 3 -7 6Z"
             fill="#223759"
@@ -180,11 +246,13 @@ export function Gem() {
     </Svg>
   );
 }
-export function ButtonIcon({ kind }: { kind: 'pause' | 'jump' | 'glide' | 'slide' | 'roll' | 'sprint' | 'wind' | 'attack' | 'ultimate' | 'sigil' }) {
+export function ButtonIcon({ kind }: { kind: 'pause' | 'camera' | 'jump' | 'glide' | 'slide' | 'roll' | 'sprint' | 'wind' | 'attack' | 'ultimate' | 'sigil' }) {
   return (
     <Svg width="66%" height="66%" viewBox="0 0 40 40">
       {kind === 'pause' ? (
         <Path d="M12 9V31M27 9V31" stroke="#fff" strokeWidth={6} strokeLinecap="round" />
+      ) : kind==='camera' ? (
+        <G stroke="#fffcef" strokeWidth="2.7" fill="none" strokeLinecap="round" strokeLinejoin="round"><Path d="M29 10A14 14 0 1 0 33 25M29 4V10H23"/><Path d="M20 11L26 25 20 22 14 25Z" fill="#fffcef" strokeWidth="1.4"/></G>
       ) : kind==='ultimate' ? (
         <G stroke="#fffcef" strokeWidth="2" fill="none"><Path d="M20 2L25 20 20 36 15 20Z" fill="#e1fff5"/><Path d="M4 23Q12 10 36 20M5 30Q22 38 36 24M7 16L10 9M30 7L34 11" strokeLinecap="round"/></G>
       ) : kind==='sigil' ? (

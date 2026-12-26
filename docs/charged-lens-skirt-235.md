@@ -1,0 +1,3 @@
+# Charged release pressure skirts
+
+Silent user reference 7.50–7.83: the compressed blue swirl breaks outward in a wide violet-blue translucent pressure wave. The existing two charged lens ribbons keep their center curves, timing, power, ray geometry, world-space origin and hit. The inner and outer shoulders widen asymmetrically as the lens expands, curl in opposite depth and height directions, and transition toward cool violet with a softly feathered edge. No additional vertices or draw calls, counter unaffected. Direct rotated ground/elevated mesh tests and both quality modes compare the same actual gameplay and rendered frames; final actual input tests use held attack or keyboard heavy key.

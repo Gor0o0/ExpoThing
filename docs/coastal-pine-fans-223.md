@@ -1,0 +1,3 @@
+# Coastal pines 0.0.223
+Seven original West Coast pines now use 49 swept, gently fluted needle shelves instead of round spherical fans. Upper shelves more separated; smoother foliage light and original trunk silhouette. 4788 refs and 896 packed vertices exact, all original trunk/scrub/other town geometry/fade metadata unchanged, canopy clearance improves ~0.10–0.12m.
+11 actual WebGL old/new pairs exact state/calls/both draw APIs' refs, GL0 (8 walking high/balanced with both heroes and 3 high-angle scenic frames); return frames pixel-exact, nearby scenes 8.5–30% changed. 16 full coastal pine route/collision checks and topology passed.

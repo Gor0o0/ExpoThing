@@ -1,0 +1,5 @@
+# Compact co-op peer card
+
+At compact landscape heights up to 360 px, the peer card now uses a horizontal 32 px portrait alongside player name and HP. The peer guide and `Выйти` action sit in a single row immediately below; essential controls are above the compact native-host metadata. The host address, room code, save slot and save-error text remain available. No z-order overlay, reduced touch target, or hidden leave action is used. At 844×390 the standard vertical card remains. The left 112 px joystick/own-menu separation, shared origin, camera, host actions, reconnect, rest and save state are unchanged.
+
+Actual two-client UI regression runs at 640×320 and 844×390 exercise a legitimate wind relay charge on the player's spawn pad, an actual host-authoritative cast and enemy HP update, and intentional leave that releases only the user's slot with no automatic reconnect or save mutation. A separate fresh training fixture disables only enemy AI to isolate cast timing and leaves the real action reducer intact. The equivalent physical LAN phone/native-host layout remains unverified.

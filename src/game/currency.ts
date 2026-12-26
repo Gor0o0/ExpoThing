@@ -1,9 +1,15 @@
+import {validateAmberQuest,amberCoins,type AmberQuest} from './amber-camp';
+import {validateEastLanterns,eastLanternCoins,type EastLanternProgress} from './east-lanterns';
+import {ISLET_VANES_SOLVED,ISLET_VANES_REWARD,validateVanes} from './islet-vanes';
 import { height, obstacles, platforms, radius, enemySpawns, crystalPositions, platformBodyDepth, platformBodyRadius } from './island';
 import { Mesh, TAU } from './mesh';
 import { validateMain, type MainObjective } from './objective';
 import { mechanicCoins, validateMechanic, type MechanicQuest } from './mechanic';
 import { validateObservation,observationCoins,type ObservationProgress } from './observation';
-import { validateTrial,TRIAL_REWARD } from './traversal-trial';
+import { validateWindCache,windCacheCoins,type WindCacheProgress } from './wind-cache';
+import { northObjectiveMask,validateNorthQuest,northCoins,type NorthQuest } from './northern-watch';
+import { COMBAT_TRIAL,validateCombatTrial } from './combat-trial';
+import { validateTrial,validateTrialBest,TRIAL_REWARD } from './traversal-trial';
 import { validatePuzzle } from './wind-puzzle';
 import { decodeQuest, questCoins, type KeeperQuest } from './quest';
 
@@ -21,7 +27,7 @@ const worldMask=(1<<coinPositions.length)-1;
 // enemy encounters will need deliberately distinct reward IDs/wave rules.
 export type SpiritCoin={readonly x:number;readonly z:number;readonly taken:boolean};
 export type Currency={readonly ground:number;readonly spirits:readonly (SpiritCoin|null)[]};
-export type Progress={keeper:KeeperQuest;currency:Currency;main?:MainObjective;station?:boolean;mechanic?:MechanicQuest;collected?:number;puzzle?:number;trial?:boolean;observation?:ObservationProgress};
+export type Progress={keeper:KeeperQuest;currency:Currency;main?:MainObjective;station?:boolean;mechanic?:MechanicQuest;collected?:number;puzzle?:number;trial?:boolean;trialBestTenths?:number;observation?:ObservationProgress;combatTrial?:boolean;northQuest?:NorthQuest;windCache?:WindCacheProgress;isletVanes?:number;eastLanterns?:EastLanternProgress;amberQuest?:AmberQuest};
 export function freshCurrency():Currency{return {ground:0,spirits:enemySpawns.map(()=>null)};}
 export function spiritId(homeX:number,homeZ:number){return enemySpawns.findIndex(([x,z])=>x===homeX&&z===homeZ);}
 // Enemy recoil already resolves obstacles. Snap only an invalid drop site back
@@ -45,9 +51,9 @@ export function collectCoins(state:Currency,x:number,y:number,z:number):Currency
   }
   return ground===state.ground&&spirits===state.spirits?state:{ground,spirits};
 }
-export function coinBalance(quest:KeeperQuest,currency:Currency,mechanic:MechanicQuest='offered',trial=false,observation?:ObservationProgress){
+export function coinBalance(quest:KeeperQuest,currency:Currency,mechanic:MechanicQuest='offered',trial=false,observation?:ObservationProgress,combatTrial=false,northQuest:NorthQuest='offered',windCache:WindCacheProgress='hidden',isletVanes=0,eastLanterns?:EastLanternProgress,amberQuest?:AmberQuest){
   const obs=validateObservation(observation);
-  let n=questCoins(quest)+mechanicCoins(mechanic)+(validateTrial(trial)?TRIAL_REWARD:0)+observationCoins(obs.stage,obs.mask);
+  let n=questCoins(quest)+mechanicCoins(mechanic)+(validateTrial(trial)?TRIAL_REWARD:0)+observationCoins(obs.stage,obs.mask)+(validateCombatTrial(combatTrial)?COMBAT_TRIAL.reward:0)+northCoins(northQuest,obs.stage==='complete',northObjectiveMask(currency,combatTrial))+windCacheCoins(windCache)+(isletVanes===ISLET_VANES_SOLVED?ISLET_VANES_REWARD:0)+eastLanternCoins(eastLanterns)+amberCoins(amberQuest);
   for(let i=0;i<coinPositions.length;i++)if(currency.ground&(1<<i))n+=WORLD_TOKEN_VALUE;
   for(const p of currency.spirits)if(p?.taken)n+=SPIRIT_TOKEN_VALUE;
   return n;
@@ -58,7 +64,7 @@ export function validateCollected(raw:unknown){
   const mask=2**Math.min(31,crystalPositions.length)-1;
   return typeof raw==='number'&&Number.isSafeInteger(raw)&&raw>=0&&raw<=0x7fffffff?raw&mask:0;
 }
-export function encodeProgress(progress:Progress){return JSON.stringify({v:progress.observation!==undefined?9:progress.trial!==undefined?8:progress.puzzle!==undefined?7:progress.collected!==undefined?6:progress.mechanic!==undefined?5:progress.station!==undefined?4:progress.main?3:2,keeper:progress.keeper,currency:progress.currency,...(progress.main?{main:progress.main}:{}),...(progress.station!==undefined?{station:progress.station}:{}),...(progress.mechanic!==undefined?{mechanic:progress.mechanic}:{}),...(progress.collected!==undefined?{collected:validateCollected(progress.collected)}:{}),...(progress.puzzle!==undefined?{puzzle:validatePuzzle(progress.puzzle)}:{}),...(progress.trial!==undefined?{trial:validateTrial(progress.trial)}:{}),...(progress.observation!==undefined?{observation:validateObservation(progress.observation)}:{})});}
+export function encodeProgress(progress:Progress){return JSON.stringify({v:progress.amberQuest!==undefined||progress.eastLanterns!==undefined||progress.observation!==undefined||progress.combatTrial!==undefined||progress.northQuest!==undefined||progress.windCache!==undefined||progress.isletVanes!==undefined||progress.trialBestTenths!==undefined?9:progress.trial!==undefined?8:progress.puzzle!==undefined?7:progress.collected!==undefined?6:progress.mechanic!==undefined?5:progress.station!==undefined?4:progress.main?3:2,keeper:progress.keeper,currency:progress.currency,...(progress.main?{main:progress.main}:{}),...(progress.station!==undefined?{station:progress.station}:{}),...(progress.mechanic!==undefined?{mechanic:progress.mechanic}:{}),...(progress.collected!==undefined?{collected:validateCollected(progress.collected)}:{}),...(progress.puzzle!==undefined?{puzzle:validatePuzzle(progress.puzzle)}:{}),...(progress.trial!==undefined?{trial:validateTrial(progress.trial)}:{}),...(progress.trialBestTenths!==undefined?{trialBestTenths:validateTrialBest(progress.trialBestTenths,validateTrial(progress.trial))}:{}),...(progress.observation!==undefined?{observation:validateObservation(progress.observation)}:{}),...(progress.combatTrial!==undefined?{combatTrial:validateCombatTrial(progress.combatTrial)}:{}),...(progress.northQuest!==undefined?{northQuest:validateNorthQuest(progress.northQuest,validateObservation(progress.observation).stage==='complete',northObjectiveMask(progress.currency,validateCombatTrial(progress.combatTrial)))}:{}),...(progress.windCache!==undefined?{windCache:validateWindCache(progress.windCache)}:{}),...(progress.isletVanes!==undefined?{isletVanes:validateVanes(progress.isletVanes,validateMain(progress.main).complete)}:{}),...(progress.eastLanterns!==undefined?{eastLanterns:validateEastLanterns(progress.eastLanterns)}:{}),...(progress.amberQuest!==undefined?{amberQuest:validateAmberQuest(progress.amberQuest)}:{})});}
 export function decodeProgress(raw:string|null):Progress{
   const fallback:Progress={keeper:decodeQuest(raw),currency:freshCurrency()};
   try{
@@ -73,7 +79,8 @@ export function decodeProgress(raw:string|null):Progress{
       if(!p||typeof p.taken!=='boolean'||typeof p.x!=='number'||typeof p.z!=='number'||!validDrop(p.x,p.z))return null;
       return {x:p.x,z:p.z,taken:p.taken};
     });
-    return {keeper,currency:{ground,spirits},...(state.v>=3?{main:validateMain(state.main)}:{}),...(state.v>=4?{station:state.station===true}:{}),...(state.v>=5?{mechanic:validateMechanic(state.mechanic,state.station===true)}:{}),...(state.v>=6?{collected:validateCollected(state.collected)}:{}),...(state.v>=7?{puzzle:validatePuzzle(state.puzzle)}:{}),...(state.v>=8?{trial:validateTrial(state.trial)}:{}),...(state.v>=9?{observation:validateObservation(state.observation)}:{})};
+    const observation=validateObservation(state.observation),combatTrial=validateCombatTrial(state.combatTrial);
+    return {keeper,currency:{ground,spirits},...(state.v>=3?{main:validateMain(state.main)}:{}),...(state.v>=4?{station:state.station===true}:{}),...(state.v>=5?{mechanic:validateMechanic(state.mechanic,state.station===true)}:{}),...(state.v>=6?{collected:validateCollected(state.collected)}:{}),...(state.v>=7?{puzzle:validatePuzzle(state.puzzle)}:{}),...(state.v>=8?{trial:validateTrial(state.trial)}:{}),...(state.v===9&&state.trialBestTenths!==undefined?{trialBestTenths:validateTrialBest(state.trialBestTenths,validateTrial(state.trial))}:{}),...(state.v>=9?{observation}:{}),...(state.v===9&&state.combatTrial!==undefined?{combatTrial}:{}),...(state.v===9&&state.northQuest!==undefined?{northQuest:validateNorthQuest(state.northQuest,observation.stage==='complete',northObjectiveMask({spirits},combatTrial))}:{}),...(state.v===9&&state.windCache!==undefined?{windCache:validateWindCache(state.windCache)}:{}),...(state.v===9&&state.isletVanes!==undefined?{isletVanes:validateVanes(state.isletVanes,validateMain(state.main).complete)}:{}),...(state.v===9&&state.eastLanterns!==undefined?{eastLanterns:validateEastLanterns(state.eastLanterns)}:{}),...(state.v===9&&state.amberQuest!==undefined?{amberQuest:validateAmberQuest(state.amberQuest)}:{})};
   }catch{return fallback;}
 }
 // Single reusable gold medallion mesh. At most a few nearby tokens are drawn

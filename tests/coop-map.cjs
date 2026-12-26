@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict');
+const {COOP_MAP,COOP_MAP_CORRIDORS,coopMapPosition,coopMapMarkers,coopMapActorLabel}=require(require('node:path').resolve(process.argv[2],'coop-map.js'));
+const {TRAINING_FOE,WIND_PADS,SURVEY_POSTS,COOP_REST_SITES,WEST_LINK_BOUNDS,WEST_JUMP_BOUNDS,SOUTH_SHELTER_JUMP_BOUNDS}=require(require('node:path').resolve(process.argv[2],'coopRoom.js'));
+assert.deepEqual(coopMapPosition({x:COOP_MAP.minX,z:COOP_MAP.minZ}),{x:0,z:0,outside:false});
+assert.deepEqual(coopMapPosition({x:100,z:-100}),{x:35,z:0,outside:true});
+assert.deepEqual(coopMapPosition({x:-100,z:100}),{x:0,z:27,outside:true});
+assert.deepEqual(coopMapPosition({x:-25,z:29}),{x:4,z:16,outside:false});
+assert.deepEqual(COOP_MAP_CORRIDORS.slice(1),[...WEST_LINK_BOUNDS,WEST_JUMP_BOUNDS,SOUTH_SHELTER_JUMP_BOUNDS]);
+const foe={...TRAINING_FOE,x:-1,z:18,hp:3};
+let rows=coopMapMarkers(foe,{pads:[null,null],openMs:0},{unlocked:false,stage:0,ready:[false,false]});
+assert.equal(rows.length,5);assert.equal(rows[0].point,foe);assert.deepEqual(rows.slice(1,3).map(x=>x.point),WIND_PADS);assert.deepEqual(rows.slice(3).map(x=>x.point),COOP_REST_SITES);assert(!rows.some(x=>x.id.startsWith('survey')));
+rows=coopMapMarkers({...foe,hp:0},{pads:[1,null],openMs:0},{unlocked:true,stage:1,ready:[false,false]});
+assert.equal(rows.length,7);assert.equal(rows[0].point,TRAINING_FOE);assert.equal(rows[0].state,'Побеждён');assert.equal(rows[1].state,'Активна');assert.equal(rows[2].state,undefined);assert.deepEqual(rows.slice(3,5).map(x=>x.point),SURVEY_POSTS);assert.equal(rows[3].state,'Исследован');assert.equal(rows[4].state,undefined);
+assert(rows.every(r=>!coopMapPosition(r.point).outside));assert.equal(new Set(rows.map(r=>r.id)).size,rows.length);
+assert.equal(coopMapActorLabel(null),'Не в сети');assert.equal(coopMapActorLabel({connected:false,x:0,z:20,hp:0}),'Не в сети');assert.equal(coopMapActorLabel({connected:true,x:0,z:20,hp:0}),'Выведен из боя');assert.equal(coopMapActorLabel({connected:true,x:36,z:44,hp:2}),'HP 2/5 · за пределами схемы');
+console.log('PASS co-op route map host coordinates, bounded markers, locked survey hidden, actual known locations, stage/pad status, offline/outside/downed labels');

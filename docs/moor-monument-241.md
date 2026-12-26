@@ -1,0 +1,2 @@
+# Northern moor standing stones
+The six existing standing stones are now uneven weathered and chipped steles with mineral markings oriented toward the courtyard and individually varied slate paving. The original footprints, stone heights, 28 pavers, central wind compass, terrain, heather and surrounding routes remain. Exact 1,440 references, 16,200 barycentric triangle samples within existing collision by at least 0.035m, all foundations buried and paving conforms to ground. No new map clues or gameplay changes.

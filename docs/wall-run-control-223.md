@@ -1,0 +1,3 @@
+# Optional wall-run control 0.0.223
+Automatic mode is still the default, with the original horizontal fallback when jumping toward a suitable wall. New directional option removes only the automatic perpendicular fallback, requiring deliberate sideways input; existing active wall runs, steering, stamina, collision and one deliberate kick stay unchanged. Hints adapt to mode and actual wall kick state, global preference independent of save slots and preserved on reset. User can choose in main menu/pause.
+160 explicit directional/regrip/kick runs +80 ordinary auto/no-auto pairs, old wall reentry 240, surfaces 352 and glider regressions passed. Physical device not tested.

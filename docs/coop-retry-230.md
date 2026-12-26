@@ -1,0 +1,5 @@
+# Cooperative recovery from a team knockout
+
+If every occupied slot is connected and at zero HP, the downed panel offers «В приют • N». Both players must independently approve, with cancellation allowed before the second approval. An alive teammate still has the original same-place rescue option instead. Disconnect cancels the vote; an offline reserved slot must reconnect, leave, or expire before a stranded downed survivor can explicitly return alone.
+
+The host performs the retreat atomically: two separated validated shelter positions, two HP each, no active cast/motion/charge, no changed foe HP, no loss/reward/reset of saved progress or selected heroes. A delayed pre-retreat pose is rejected until the client reports the canonical shelter coordinates within 0.30m; accepted fresh living movement is then restored. Ordinary movement remains trusted LAN pose reports. The event and optional ready flags preserve protocol12 legacy message parsing; physical phones were not tested. No solo state or terrain modifications.

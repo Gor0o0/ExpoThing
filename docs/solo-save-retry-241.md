@@ -1,0 +1,2 @@
+# Recovering an interrupted solo save
+If a solo-session autosave fails, the pending payload remains in memory and the existing alert leads to pause. Pause now offers a dedicated Retry save button while an error is present. It flushes exactly the pending session transaction through the existing alternate-bank logic and clears the banner only after success, without leaving the world. The save schema, progression and other slots are unchanged. Repeated failure and retry preserve the last valid bank; a successful retry commits the pending state once.

@@ -1,6 +1,6 @@
 import type { WindEvent } from './effects';
 import { smooth, ULT_DURATION, ULT_IMPACT } from './animation';
-import { height } from './island';
+import { effectTerrainHeight as height } from './placement';
 import { clamp, Mesh, mix, type Point, TAU } from './mesh';
 import { band, flare, ray, seed01, splinter } from './light';
 
@@ -27,12 +27,34 @@ export function riftApertureBeat(age:number){
   return {power,d,height:3.29*(.72+.69*unfold)*.98,
     radius:1.04+4.40*smooth((age-.065)/.18)};
 }
+// The dominant aperture unfolds a nested beveled frame. Its inner
+// shoulder pulls back toward the cut; the outer shoulder comes forward
+// as the light settles. The original bright corner positions stay fixed.
+export function riftApertureProfile(elapsed:number,edge:number){
+  const open=smooth(elapsed/.24);
+  const settle=smooth((elapsed-.26)/.40);
+  const crest=.5+.5*Math.cos(edge*Math.PI*.5-elapsed*8.2);
+  return {inner:.84-.15*open,outer:1.08+.055*open,
+    inset:.92-.047*open,depth:.34*open*(1-.45*settle),
+    light:.58+.27*crest*(1-.25*settle)};
+}
 // The large fracture faces dissolve first. Their existing vertical light
 // ribs linger briefly, then retract upward as the pressure leaves the wound.
 export function riftShaftTail(elapsed:number){
   const power=.52*smooth((elapsed-.56)/.17)*(1-smooth((elapsed-.98)/.42));
   const retract=smooth((elapsed-.80)/.56);
   return {power,retract};
+}
+// The fracture's narrow residual light rises with a small positional
+// delay once the main eruption has passed. A tall, almost white thread
+// remains over the incision as normal camera control returns, then lifts
+// from the ground and dissolves. This reuses the old ten shaft rays.
+export function riftAfterShaft(age:number,index:number){
+  const after=age-ULT_IMPACT,q=seed01(index*7);
+  const form=smooth((after-.72-.13*q)/.28);
+  const withdraw=smooth((after-1.83-.13*q)/.91);
+  return {form,withdraw,height:((.6+q*3.1)*(1-form)+(3.8+q*5.2)*form)*(1-smooth((after-2.58)/.57)),
+    start:form*withdraw*.74,opacity:1+.16*form-.52*withdraw};
 }
 export function lineSpace(e:Pick<WindEvent,'x'|'y'|'z'|'angle'>){
   const dx=Math.sin(e.angle),dz=Math.cos(e.angle);
@@ -85,8 +107,11 @@ export function drawSeam(m:Mesh,e:WindEvent,age:number){
       for(const s of [-1,1])ray(m,P(d,s*offset,.09),P(b,s*offset,.09),.014,.014,weight*.87,weight*.87,0x71bfff,0xf5ffff,2);
     }
     if(i%5===1&&scar>.06){
-      const q=seed01(i*7),h=(.6+q*3.1)*(1-smooth((after-1.15)/1.72));
-      ray(m,a,[a[0],a[1]+h,a[2]],.025,.002,scar*.91,0,0x348bff);
+      const q=seed01(i*7),tail=riftAfterShaft(age,i);
+      const old=(.6+q*3.1)*(1-smooth((after-1.15)/1.72));
+      const h=old*(1-tail.form)+tail.height*tail.form,base:[number,number,number]=[a[0],a[1]+h*tail.start,a[2]];
+      const w=.025+.008*tail.form*(1-tail.withdraw),f=Math.min(1,scar*.91*tail.opacity);
+      ray(m,base,[a[0],a[1]+h,a[2]],w,.002,f,tail.form*.16*f,mix(0x348bff,0x9fe5ff,tail.form),mix(0xf0ffff,0xf5ffff,tail.form));
     }
   }
   // The afterimage trails a little behind the initial cast point, so
@@ -178,6 +203,57 @@ function drawBanks(m:Mesh,P:ReturnType<typeof lineSpace>['point'],age:number,fro
   }
 }
 
+// Airborne pressure rolls away from the luminous incision in a broad
+// curved wake. It is not a copy of the ground crack or a taller light
+// shaft: each sheet has an independent delay, folded edge and soft end.
+export function riftAirWakeBeat(age:number,d:number,k:number){
+  const local=age-(.055+d*.008+.018*(k%3));
+  const travel=smooth(local/.46);
+  const fade=smooth(local/.085)*(1-smooth((local-.22)/.42));
+  const reach=riftBeat(age).front;
+  return {travel,power:fade*smooth((reach-d)/1.8),head:smooth(local/.23),
+    tail:smooth((local-.22)/.41),spread:2.20+5.90*travel,lift:1.15+3.10*travel};
+}
+export function drawRiftAirWake(m:Mesh,e:WindEvent,age:number){
+  if(age<.055||age>=1.05)return;
+  const {point:P}=lineSpace(e);
+  for(let k=0;k<8;k++){
+    const side=k%2?-1:1,d=4.10+Math.floor(k/2)*3.80+(side<0?.90:0),b=riftAirWakeBeat(age,d,k);
+    if(b.power<.004||b.head<=b.tail)continue;
+    const seed=seed01(k*37+e.id*17),yaw=seed*.75-.28;
+    // Asymmetrical rolling sheet, wider at mid-span. The far head moves
+    // laterally then thins; the trailing edge lifts into its own curl.
+    const opacity=(u:number)=>b.power*Math.sin(Math.PI*u)**.64*smooth((b.head-u+.06)/.14)*smooth((u-b.tail+.08)/.19);
+    // Each cross section uses one angular evaluation. Adjacent strips share
+    // positions; skip inactive segments just as before.
+    const sections=new Map<number,ReturnType<typeof section>>();
+    function section(i:number){
+      const u=i/16,shape=Math.sin(Math.PI*u)**.76;
+      const swirl=(u*1.48-b.travel*.55)*Math.PI*2+k*.63,cs=Math.cos(swirl),sn=Math.sin(swirl);
+      const Q=(w:number):Point=>{
+        const spread=.48+b.spread*u+(.24+.63*b.travel)*shape*cs+w*.84*shape;
+        const advance=3.10*u+shape*(yaw+1.02*sn)+w*.62*shape;
+        const rise=.20+b.lift*(.23+.77*u)*shape+w*(.57+.20*sn)*shape;
+        return P(d+advance,side*spread,Math.max(.26,rise));
+      };
+      return {inner:Q(-1.32),ridge:Q(.23),outer:Q(1.08),bevel:Q(.06)};
+    }
+    const at=(i:number)=>{let p=sections.get(i);if(!p){p=section(i);sections.set(i,p);}return p;};
+    let fa=opacity(0);
+    for(let i=0;i<16;i++){
+      const fb=opacity((i+1)/16);
+      if(fa+fb>=.004){
+        const A=at(i),B=at(i+1);
+        band(m,A.inner,B.inner,B.ridge,A.ridge,0x293baa,0x64b8e9,0,0,fb*.61,fa*.61);
+        band(m,A.ridge,B.ridge,B.outer,A.outer,0x92e5ff,0x3455bf,fa*.61,fb*.61,0,0);
+        // Same single tapered bevel on the sheet, bounded mobile mesh cost.
+        if(i>1&&i<14)band(m,A.bevel,B.bevel,B.ridge,A.ridge,0x6bbaff,0xd3f4ff,0,0,fb*.72,fa*.72);
+      }
+      fa=fb;
+    }
+  }
+}
+
 // Residual fissures fan away from the original incision instead of
 // sending another radial attack out of the caster. Each terminates as a
 // thin, broken reflection on the same terrain before the main scar fades.
@@ -187,25 +263,50 @@ export function riftFissureBeat(age:number,d:number,k:number){
   const power=smooth(local/.09)*(1-smooth((local-.43)/.48));
   return {head,tail,power};
 }
+// A broken, alternating edge follows the actual terrain. The branch
+// itself is a dark violet incision with a cyan-lit lip, not a second
+// wide blue slash. Deterministic angular bends remain fixed in world
+// space while the existing front advances and the tail withdraws.
+function fissureSampler(e:WindEvent,k:number){
+  const d=2.15+k*2.52,side=k%2?-1:1;
+  const {point:P}=lineSpace(e);
+  const spread=4.8+1.65*seed01(e.id*43+k*17),travel=1.65+1.55*seed01(k*23+4);
+  const bends=Array.from({length:11},(_,j)=>(seed01(e.id*19+k*31+j*11)-.5)*1.18*Math.sin(Math.PI*j/10));
+  return (u:number)=>{
+    const q=clamp(u),knot=q*10,i=Math.min(9,Math.floor(knot)),f=knot-i;
+    const bend=bends[i]*(1-f)+bends[i+1]*f;
+    const along=d+travel*q+bend,across=side*(.44+spread*q);
+    const sine=Math.sin(Math.PI*q);
+    const width=(.15+.40*sine**.65)*(1-.70*smooth((q-.73)/.27));
+    const high=.105+.09*sine;
+    return {center:P(along,across,high),
+      inner:P(along-side*.21*width,across-side*width,high+.075),
+      outer:P(along+side*.24*width,across+side*width,high+.05),width};
+  };
+}
+export function riftFissureSection(e:WindEvent,k:number,u:number){
+  return fissureSampler(e,k)(u);
+}
 export function drawFissures(m:Mesh,e:WindEvent,age:number){
   if(age<.15||age>=1.24)return;
-  const {point:P}=lineSpace(e),{front}=riftBeat(age);
+  const {front}=riftBeat(age);
   for(let k=0;k<8;k++){
-    const d=2.15+k*2.52,side=k%2?-1:1,b=riftFissureBeat(age,d,k);
+    const d=2.15+k*2.52,b=riftFissureBeat(age,d,k);
     if(d>front||b.power<.004||b.head<=b.tail)continue;
-    const spread=4.8+1.65*seed01(e.id*43+k*17),travel=1.65+1.55*seed01(k*23+4);
-    const path=(q:number,w:number):Point=>{
-      const bend=Math.sin(Math.PI*q)*(.25+.40*Math.sin(q*7+k*1.7));
-      return P(d+travel*q+bend,side*(.44+spread*q+w),.11+.18*Math.sin(Math.PI*q));
-    };
     const mask=(q:number)=>b.power*(1-q*.42)*smooth((b.head-q+.05)/.12)*smooth((q-b.tail+.06)/.16);
-    for(let i=0;i<12;i++){
-      const a=i/12,c=(i+1)/12,fa=mask(a),fc=mask(c);
-      if(fa+fc<.003)continue;
-      const w=.24+.29*Math.sin(Math.PI*(a+c)*.5),A=path(a,0),B=path(c,0);
-      band(m,path(a,-w),path(c,-w),B,A,0x243baf,0x81d8ff,0,0,fc*.46,fa*.46);
-      band(m,A,B,path(c,w),path(a,w),0x81d8ff,0x2053bb,fa*.46,fc*.46,0,0);
-      ray(m,A,B,.042*(1-a*.58),.042*(1-c*.58),fa,fc,0x27bcff,0xe9fcff,4.4);
+    const section=fissureSampler(e,k);
+    let a=section(0);
+    for(let i=1;i<=10;i++){
+      const u=(i-1)/10,v=i/10,fa=mask(u),fb=mask(v),c=section(v);
+      if(fa+fb>.003){
+        // Baked dark inner groove, cooler shadow on the opposing bank,
+        // and a fine silver-blue edge on the lit bank. Neither changes
+        // geometry of the ground, collision, or the real damaging line.
+        band(m,a.inner,c.inner,c.center,a.center,0x569bff,0x101947,fa*.43,fb*.43,fb*.80,fa*.80);
+        band(m,a.center,c.center,c.outer,a.outer,0x111741,0x213ca4,fa*.80,fb*.80,0,0);
+        ray(m,a.inner,c.inner,.015+a.width*.085,.015+c.width*.085,fa*.84,fb*.84,0x326de8,0xe6fcff,3.8);
+      }
+      a=c;
     }
   }
 }
@@ -277,6 +378,7 @@ export function drawRift(m:Mesh,solid:Mesh,e:WindEvent,age:number,cinematicSide=
   }
 
   drawBanks(m,P,age,reach,light);
+  drawRiftAirWake(m,e,age);
   drawFissures(m,e,age);
   // A single dominant, beveled aperture unfolds at the heart of the cut.
   // Three smaller gates follow it down the wound, not four identical rings.
@@ -298,9 +400,19 @@ export function drawRift(m:Mesh,solid:Mesh,e:WindEvent,age:number,cinematicSide=
       const a=at(i),b=at(i+1);
       const f=power*(i===0||i===3?.95:.64);
       if(main){
-        band(m,at(i,.84),at(i+1,.84),b,a,0x2175ed,0xa5f8ff,0,0,f*.68,f*.68);
-        band(m,a,b,at(i+1,1.08),at(i,1.08),0x6eefff,0x2146d9,f*.48,f*.48,0,0);
-        ray(m,at(i,.92),at(i+1,.92),.016,.016,f*.44,f*.44,0x5daaff,0xe5ffff,3);
+        const ca=riftApertureProfile(elapsed,i),cb=riftApertureProfile(elapsed,i+1);
+        // The two original translucent faces form a visible perspective
+        // bevel, with an independent, narrow inner silver-cyan aperture.
+        const bevel=(j:number,scale:number,shift:number)=>{
+          const q=at(j,scale);
+          return [q[0]+Math.sin(e.angle)*shift,q[1],q[2]+Math.cos(e.angle)*shift] as Point;
+        };
+        band(m,bevel(i,ca.inner,-ca.depth),bevel(i+1,cb.inner,-cb.depth),b,a,
+          0x214bd0,0xbdfbff,0,0,f*.79,f*.79);
+        band(m,a,b,bevel(i+1,cb.outer,cb.depth*.68),bevel(i,ca.outer,ca.depth*.68),
+          0x88f6ff,0x1e38c8,f*.55,f*.55,0,0);
+        if(f*.44>=.003)ray(m,bevel(i,ca.inset,-ca.depth*.52),bevel(i+1,cb.inset,-cb.depth*.52),
+          .014,.014,f*ca.light,f*cb.light,0x86d6ff,0xf5ffff,3);
       }
       ray(m,a,b,main?.075:.032,main?.053:.02,f,f*.88,k%2?0x48faff:0x67a8ff);
     }

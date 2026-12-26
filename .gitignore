@@ -42,8 +42,5 @@ example
 /ios
 /android
 
-# Portable QR launcher
-.tools/
-.dependencies-ready
-dist-*/
-__pycache__/
+# Blender authoring exports (runtime mesh is tracked in src/game/models)
+/model-artifacts/

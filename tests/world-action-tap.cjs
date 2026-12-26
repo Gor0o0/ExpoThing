@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict');
+const {worldActionStart,worldActionMove,worldActionRelease,WORLD_ACTION_TAP_SLOP}=require(process.argv[2]+'/world-action-tap.js');
+const p=worldActionStart(3,10,20,'trial:start');
+assert(worldActionRelease(p,3,10,20,'trial:start',true));
+assert(worldActionRelease(p,3,13,22,'trial:start',true));
+assert(!worldActionRelease(p,3,10,20,'trial:cancel',true),'context changed while held');
+assert(!worldActionRelease(p,3,10,20,'trial:start',false),'disabled while held');
+assert(!worldActionRelease(p,3,10,20,'trial:start',true,true));
+assert(!worldActionRelease(p,4,10,20,'trial:start',true));
+assert(!worldActionRelease(null,3,10,20,'trial:start',true));
+assert(!worldActionRelease(p,3,10+WORLD_ACTION_TAP_SLOP,20,'trial:start',true));
+assert(!worldActionRelease(p,3,NaN,20,'trial:start',true));
+assert.equal(worldActionStart(1,NaN,0,'x'),null);
+const far=worldActionMove(p,3,100,20);
+assert(far.cancelled);assert(!worldActionRelease(far,3,10,20,'trial:start',true));
+assert.equal(worldActionMove(p,7,100,20),p);
+assert(!worldActionRelease(worldActionMove(p,3,NaN,0),3,10,20,'trial:start',true));
+console.log('PASS contextual action tap ownership, scope/disabled/cancel guards, no drag-out/back or invalid touch activation');

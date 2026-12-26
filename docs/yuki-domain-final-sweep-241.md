@@ -1,0 +1,2 @@
+# Final Domain choice
+Yuki's third Domain selection now releases three bowed folded translucent pressure waves with bright ridges instead of straight rays, inspired by the moving horizontal crossing sweeps in the user's silent reference. Other Domain choices and Prayer remain exact. The same target, timing, damage, extent/lifetime and Oath mechanism remain; final low-alpha tail retains the old exact representation. Direct paired tests: 5,832 frames, 624 changed, peak10,572 unchanged, aggregate7,714,656→7,490,016 refs.

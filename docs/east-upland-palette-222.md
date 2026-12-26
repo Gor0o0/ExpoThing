@@ -1,0 +1,3 @@
+# East Range terrain palette, 0.0.222
+More coherent connected upland surface, cooler sheltered grass, warmer dry shoulders, exposed stone driven by actual steepness, dusty paths; blends into original dry transition and northern terraces. 7580 changed color references covering525 distinct dry lattice sites/208 steep. Geometry, packed count, wind, seams, adjoining regions, flora and town exact.
+14 actual WebGL old/new pairs exact player state/calls/refs, GL0 (8 walking out/back high Lissa/balanced Yuki and 6 standalone high scenic angles), return frames pixel exact. 32 full routes with min HP5, no geometry or shader growth. No physical FPS claim.

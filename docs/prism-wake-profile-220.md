@@ -1,0 +1,3 @@
+# Fourth attack wind wake cross-section, 0.0.220
+The user reference at about 3.15–3.50s shows broad curling pressure sheets climbing and spreading around the square's contact. The two existing release ribbons were narrow lines. This change uses a wider translucent cross-section, with a wider middle and curled tapered tips, a slightly brighter inner face; centerline, topology, event lifetime, damage, original square/panes, and camera unchanged.
+Actual old/new WebGL high 844×390 and balanced 640×320, 42 frames each at identical update/render cadence using the real fourth attack and enemy: exact game states, GL0, identical submission counts (high peak 279621/sum 10186563, balanced peak 275742/sum 9957558), only frames 12–20 changed. No physical FPS claim.

@@ -1,0 +1,5 @@
+# Sky-storm sampling reuse (0.0.233)
+
+The cinematic halo, three incoming pressure sheets, two peripheral curtains and paired pressure rings reuse exact sampling points and profile calculations. Adjacent ribbon/curtain knots have exactly the same parameter arithmetic; ring endpoints are reused within a segment only because its `b=a+TAU/80` is not bit-identical to the next `a`. No new render passes or geometry, no camera or combat changes.
+
+Isolated A/B 5,760 complete meshes (four bearings, two elevations, both cinematic sides, actual supplied/fallback sword tip, 180 times): byte-exact SHA hashes, exact refs, finite values. Trigonometric evaluations 89,868,416 → 21,166,592 (−76.45%). Interleaved median for one synthetic phase including hashing/finite scans 203.5→171.8 ms (−15.6% on this computer, not GPU/phone FPS). Real software-WebGL 35 frames per quality: all 70 RGB pixel-exact, actor/enemy states, damage, charge, calls and references exact. No visible difference; existing cinematic timing is intentionally preserved.

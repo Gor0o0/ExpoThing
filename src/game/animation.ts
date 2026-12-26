@@ -140,7 +140,7 @@ type ArmKey=readonly [number,number,number,number,number,number,number,number];
 const guard:ArmKey=[0,-.32,-.12,.32,-.40,1.02,-1.04,.12];
 const weaponKeys:readonly ArmKey[][]=[
   [guard,[.20,-1.34,.68,1.19,-.72,.92,-.42,.48],[.36,-1.82,.83,1.35,-.28,.47,-.66,.35],[.48,-1.28,-.85,.10,-.14,.28,1.04,-.48],[.70,-.65,-.55,-.24,-.60,1.05,1.14,-.27],[1,-.30,-.10,.36,-.38,1.02,-1.04,.12]],
-  [guard,[.19,-.48,-.84,-.16,-.90,1.44,.95,-.42],[.34,-1.20,-.55,.09,-.30,1.02,.52,-.30],[.46,-1.80,.70,1.15,-.21,.25,-.87,.32],[.65,-2.16,.22,.71,-.42,1.38,-.55,.22],[.80,-.92,.36,.78,-.60,.92,-.22,.13],[1,-.30,-.10,.36,-.38,1.02,-1.04,.12]],
+  [guard,[.19,-.48,-.84,-.16,-.90,1.44,.95,-.42],[.34,-1.20,-.55,.09,-.30,1.02,.52,-.30],[.46,-1.80,.70,1.15,-.21,.25,-.87,.32],[.65,-2.16,.22,.71,-.42,1.38,-.55,.22],[.73,-2.03,.12,.58,-.35,1.35,-.52,.20],[.86,-.76,.29,.68,-.52,.96,-.31,.13],[1,-.30,-.10,.36,-.38,1.02,-1.04,.12]],
   [guard,[.16,-1.48,-.56,.74,-.62,1.05,-.38,.50],[.35,-1.08,-.92,1.44,-.22,.78,-.80,.69],[.48,-1.42,.52,1.48,-.24,1.26,-.32,-.20],[.65,-.84,.85,1.17,-.50,.66,.42,-.49],[.84,-1.08,.12,.87,-.56,1.05,-.58,.15],[1,-.30,-.10,.36,-.38,1.02,-1.04,.12]],
   [guard,[.24,-2.56,.21,.56,-.63,2.38,-.25,.12],[.45,-2.82,-.18,.38,-.22,2.75,-.24,.04],[.61,-1.22,-.66,.57,-.20,.26,.72,-.36],[.74,-1.39,-.16,.40,-.44,1.60,.15,-.08],[1,-.30,-.10,.36,-.38,1.02,-1.04,.12]]
 ];
@@ -165,16 +165,17 @@ const legGuard:LegKey=[0,-.17,.31,-.08,-.06,.12,.28,-.05,.06];
 const lightLegKeys:readonly LegKey[][]=[
   [legGuard,[.20,-.35,.61,-.12,-.16,-.26,.52,-.08,.14],
     [.34,-.16,.83,-.17,-.23,-.52,.40,-.12,.13],
-    [.48,.47,.77,-.32,-.24,-.31,.16,-.12,.09],
-    [.61,.65,.59,-.34,-.19,-.12,.13,-.09,.065],
-    [.77,.27,.54,-.22,-.13,-.20,.31,-.09,.16],
+    [.48,.46,.70,-.34,-.18,-.21,.075,.19,.055],
+    [.61,.49,.52,-.30,-.15,-.13,.065,.22,.045],
+    [.77,.16,.29,-.12,-.055,-.15,.18,.07,.045],
+    [.90,-.07,.24,-.05,-.045,.04,.22,-.04,.05],
     [1,-.16,.32,-.08,-.06,.10,.27,-.05,.06]],
   [legGuard,[.21,-.51,.45,-.11,-.14,.18,.77,-.19,.25],
     [.35,-.65,.33,-.12,-.10,.36,.91,-.25,.25],
-    [.47,-.36,.15,-.14,-.09,.55,.72,-.32,.22],
-    [.61,-.07,.23,-.12,-.10,.68,.59,-.28,.19],
-    [.72,.33,.56,-.18,-.21,-.36,.29,-.10,.12],
-    [.84,.14,.53,-.17,-.13,-.18,.36,-.10,.09],
+    [.47,-.21,.075,.20,-.055,.51,.73,-.37,.17],
+    [.61,-.10,.075,.22,-.06,.50,.53,-.30,.15],
+    [.72,.07,.26,-.07,-.055,-.19,.25,.03,.065],
+    [.84,-.05,.21,-.05,-.045,.09,.28,-.08,.06],
     [1,-.17,.31,-.08,-.06,.12,.28,-.05,.06]]
 ];
 export function lightLegPose(combo:number,u:number){
@@ -184,6 +185,35 @@ export function lightLegPose(combo:number,u:number){
   const A=keys[i],B=keys[i+1],v=smooth((u-A[0])/(B[0]-A[0]));
   const key=(k:number)=>mixPose(A[k],B[k],v);
   return {legBlend:valid?1:0,leftThigh:key(1),leftKnee:key(2),leftAnkle:key(3),leftRoll:key(4),
+    rightThigh:key(5),rightKnee:key(6),rightAnkle:key(7),rightRoll:key(8)};
+}
+
+// The paired apertures are two distinct airborne passes. The leg pose
+// follows the authored stroke clock, not the sign of the instantaneous
+// hip bank: a reversal must first collect the trailing foot, then extend
+// the opposite leg, and finally recover below the hips.
+const gateLegKeys:readonly LegKey[]=[
+  legGuard,
+  [.075,-.48,.65,-.13,-.09,-.45,.78,-.19,.12],
+  [.17,.32,.11,.21,-.055,-1.06,1.18,-.25,.25],
+  [.23,.43,.075,.22,-.065,-.88,1.05,-.21,.19],
+  [.286,.05,.52,-.09,-.075,-.72,1.06,-.30,.16],
+  [.325,-.67,1.05,-.28,-.12,-.28,.63,-.20,.12],
+  [.365,-1.06,1.12,-.26,-.22,.08,.28,.13,.09],
+  [.455,-1.13,1.19,-.28,-.23,.43,.075,.24,.055],
+  [.54,-.74,.94,-.21,-.19,.39,.13,.20,.08],
+  [.65,-.27,.63,-.12,-.15,.16,.29,.12,.08],
+  [.72,-.16,.60,-.16,-.09,-.42,.74,-.11,.15],
+  [.84,-.23,.31,.05,-.065,.16,.44,-.13,.09],
+  [.91,-.22,.28,-.02,-.05,-.04,.37,-.09,.06],
+  [1,-.17,.31,-.08,-.06,.12,.28,-.05,.06]
+];
+export function gateLegPose(u:number){
+  const keys=gateLegKeys;let i=0;
+  while(i<keys.length-2&&u>keys[i+1][0])i++;
+  const A=keys[i],B=keys[i+1],v=smooth((u-A[0])/(B[0]-A[0]));
+  const key=(k:number)=>mixPose(A[k],B[k],v);
+  return {legBlend:1,leftThigh:key(1),leftKnee:key(2),leftAnkle:key(3),leftRoll:key(4),
     rightThigh:key(5),rightKnee:key(6),rightAnkle:key(7),rightRoll:key(8)};
 }
 
@@ -198,7 +228,7 @@ const freeKeys:readonly FreeArmKey[][]=[
     [.78,-.44,-.28,-.85,-.37],[1,-.34,-.16,-.25,-.34]],
   [freeGuard,[.20,-.77,-.32,-1.03,-.57],[.34,-1.28,.34,-.05,-1.11],
     [.46,-.91,.56,-.22,-.82],[.62,-.42,-.68,-1.35,-.28],
-    [.75,-.72,-.39,-.89,-.43],[1,-.34,-.16,-.25,-.34]],
+    [.75,-.38,-.39,-.89,-.31],[.88,-.43,-.22,-.47,-.43],[1,-.34,-.16,-.25,-.34]],
   // The crossing gate stroke has its own balancing arm motion. Fold
   // toward the chest when reversing direction, extend through the
   // opposite aperture, then soften into the suspended central pose.
@@ -213,6 +243,20 @@ const freeKeys:readonly FreeArmKey[][]=[
     [.50,-1.38,-.28,-1.13,-.25],[.64,-.39,-.54,-1.07,-.24],
     [.78,-.19,-.19,-.76,-.22],[1,-.34,-.16,-.25,-.34]]
 ];
+// The fourth strike ascends in a gathered one-foot pose, unfolds into
+// a narrow pointed hover, and opens both arms only after the actual cut.
+// This is an actor-space presentation cue; travel and strike clock are
+// still authored by strokeMotion/attackImpactPhase.
+export function prismHoverPose(phase:number){
+  const u=clamp(phase),gather=smooth((u-.12)/.16)*(1-smooth((u-.40)/.20));
+  const release=smooth((u-.42)/.24),open=smooth((u-.59)/.13)*(.60+.40*(1-smooth((u-.87)/.13)));
+  const fall=smooth((u-.81)/.19);
+  return {gather,release,open,
+    leftThigh:-.14-.31*gather+.12*release,leftKnee:.19+.61*gather+.11*fall,
+    leftAnkle:.11+.09*gather-.15*fall,leftRoll:.08+.13*gather-.06*fall,
+    rightThigh:.04-.17*gather-.09*release,rightKnee:.13+.08*gather+.11*fall,
+    rightAnkle:.15+.055*release-.15*fall,rightRoll:-.14+.025*release+.08*fall};
+}
 export function freeArmPose(combo:number,u:number){
   const valid=combo>=1&&combo<=4,keys=freeKeys[valid?combo-1:0];let i=0;
   while(i<keys.length-2&&u>keys[i+1][0])i++;
@@ -245,14 +289,19 @@ export function attackCue(combo:number,elapsed:number):AttackCue{
   const anticipation=smooth(u/.21)*(1-smooth((u-.26)/.17));
   const strike=smooth((u-.32)/.20);
   const yaw=motion.yaw*settleOut;
-  const roll=motion.bank*settleOut,lean=motion.lean*settleOut;
+  const roll=motion.bank*settleOut;
+  // The light pair should finish in a poised, upright stance. Keep the
+  // authored travel, camera and strike arc; soften only the chest lean as
+  // the legs collect beneath the hips and the second sword arm stays high.
+  const lightPoise=combo<=2?smooth((u-.51)/.22)*(1-smooth((u-.87)/.13)):0;
+  const lean=mixPose(motion.lean,.045,lightPoise*.85)*settleOut;
   const settle=heavy?.42*smooth((r-.41)/.20)*(1-smooth((r-.64)/.36)):
     .51*smooth((r-.32)/.22)*(1-smooth((r-.54)/.45));
   const {bearing,elevation,twist}=motion;
   const guide=smooth((u-.035)/(combo===3?.11:.19))*(1-smooth(r/.76));
   const sword=smooth(u/.12)*(1-smooth((r-.12)/.65));
   const impact=Math.exp(-((u-attackImpactPhase(combo))**2)/.006)*(r===0?1:0);
-  return {weight,lift,anticipation,strike,side,heavy,phase:u,yaw,roll,lean,settle,sword,camera:(combo===4?2.61:combo===3?2.36:.52)*weight,impact,bearing,elevation,twist,guide,...weaponPose(combo,u),...lightLegPose(combo,u),...freeArmPose(combo,u)};
+  return {weight,lift,anticipation,strike,side,heavy,phase:u,yaw,roll,lean,settle,sword,camera:(combo===4?2.61:combo===3?2.36:.52)*weight,impact,bearing,elevation,twist,guide,...weaponPose(combo,u),...(combo===3?gateLegPose(u):lightLegPose(combo,u)),...freeArmPose(combo,u)};
 }
 function cueBlend(a:AttackCue,b:AttackCue,w:number):AttackCue{
   const c={...b};
@@ -362,19 +411,33 @@ export function divePose(active:boolean,time:number,landAge:number){
     camera:1-smooth(landAge/.40)};
 }
 
+// During the airborne turn, the front foot points along the descent
+// while the other knee folds behind. This asymmetric silhouette returns
+// to the established two-foot contact pose before the impact.
+export function diveAirAccent(time:number){
+  return smooth((time-.025)/.07)*(1-smooth((time-.145)/.095));
+}
+export function diveAirLegCue(time:number,side:number){
+  const contact=diveAirPose(time),accent=diveAirAccent(time),lead=side===1;
+  const thigh=-.55+side*.34+.47*contact.down-1.10*contact.tuck;
+  const knee=1.06-.77*contact.down+.79*contact.tuck;
+  const roll=side*(.12+.22*contact.down-.13*contact.tuck);
+  return {thigh:mixPose(thigh,lead?-.36:-1.38,accent*.90),
+    knee:mixPose(knee,lead?.14:1.55,accent*.92),
+    ankle:mixPose(-knee*.35,lead?.22:-.34,accent),
+    roll:mixPose(roll,lead?-.07:.19,accent)};
+}
 // A landing begins at the last actual airborne leg pose. Ease through a
 // split-foot, shallow compression instead of switching briefly to idle IK
 // and only then bending the knees. The physical contact time is not changed.
 export function diveLandingLegCue(time:number,age:number,side:number){
-  const contact=divePose(true,time,0);
-  const thigh=-.55+side*.34+.47*contact.down-1.10*contact.tuck;
-  const knee=1.06-.77*contact.down+.79*contact.tuck;
+  const contact=diveAirLegCue(time,side);
   const spring=legIK(.44,side===1?-.18:.16);
   const settle=smooth(age/.087);
   const weight=age>=0?1-smooth((age-.105)/.24):0;
-  return {weight,thigh:mixPose(thigh,spring.thigh,settle),knee:mixPose(knee,spring.knee,settle),
-    ankle:mixPose(-knee*.35,spring.ankle,settle),
-    roll:mixPose(side*(.12+.22*contact.down-.13*contact.tuck),side*.085,settle)};
+  return {weight,thigh:mixPose(contact.thigh,spring.thigh,settle),knee:mixPose(contact.knee,spring.knee,settle),
+    ankle:mixPose(contact.ankle,spring.ankle,settle),
+    roll:mixPose(contact.roll,side*.085,settle)};
 }
 // For a genuine recall, the free hand gathers the airborne echoes, then
 // releases them outward. This is additive presentation after landing, not
@@ -427,6 +490,28 @@ export function sealCastCue(elapsed:number){
     bearing:.82-.97*release,elevation:1.13-1.42*release,twist:.24+.99*release};
 }
 
+// Seal's cast has two distinct foot silhouettes: a stretched sideways
+// flight as the reticle gathers, followed by a narrow upright pointed
+// hover at release. The knees collect only as the original lift falls.
+// These are presentation-only angular targets; the cast clock, pelvis,
+// weapon and hit positions stay on their original trajectories.
+export function sealFlightLegCue(elapsed:number,side:number){
+  const t=clamp(elapsed,0,1.28),seal=sealCastCue(t);
+  const flight=smooth((t-.18)/.125)*(1-smooth((t-.39)/.16));
+  const vertical=smooth((t-.46)/.14)*(1-smooth((t-.70)/.16));
+  const trailing=side===1;
+  const oldThigh=-.22+side*.24-.32*seal.tuck+side*.14*seal.release+(trailing?.62:-.24)*seal.sweep;
+  const oldKnee=.37+.72*seal.tuck+(trailing?-.72:.28)*seal.sweep;
+  const oldAnkle=-oldKnee*.34+(trailing?.01:.12)*seal.sweep;
+  // Do not change the fully inactive pose. The two blends finish before
+  // the existing planted-foot recovery to avoid a second landing snap.
+  const thigh=mixPose(mixPose(oldThigh,trailing?.12:-.47,flight),trailing?.06:-.14,vertical);
+  const knee=mixPose(mixPose(oldKnee,trailing?.10:.56,flight),trailing?.13:.24,vertical);
+  const ankle=mixPose(mixPose(oldAnkle,trailing?.15:.04,flight),trailing?.18:.12,vertical);
+  const roll=mixPose(mixPose(side*(.06+(trailing?.22:.12)*seal.sweep),side*.085,flight),side*.035,vertical);
+  return {thigh,knee,ankle,roll,weight:seal.weight,rollWeight:Math.max(seal.sweep,flight,vertical)*seal.weight,flight,vertical};
+}
+
 // Counter: sweep across the target at the real .4305-second contact.
 // A short lifted draw and asymmetric landing keep its silhouette distinct
 // from the straight charged thrust. All values are presentation only.
@@ -437,7 +522,11 @@ export function counterSwordCue(elapsed:number){
   const cross=smooth((t-.19)/.43);
   const float=smooth((t-.13)/.24)*(1-smooth((t-.55)/.34));
   const settle=smooth((t-.58)/.24);
-  return {weight,wind,cross,float,settle,
+  // Free hand guards the draw, then opens opposite the sword sweep at
+  // contact. Keep a distinct short open silhouette before recovery.
+  const freeGuard=smooth((t-.045)/.13)*(1-smooth((t-.21)/.15));
+  const freeOpen=smooth((t-.25)/.17)*(1-smooth((t-.52)/.25));
+  return {weight,wind,cross,float,settle,freeGuard,freeOpen,
     lift:.13*wind+.27*float,
     bearing:1.55-3.04*cross,
     elevation:.59-.51*Math.sin(Math.PI*cross)+.25*settle,
@@ -457,11 +546,14 @@ export function chargedThrustCue(elapsed:number){
   // A distinct, purely visual suspension during and after the cut.
   // The actual grounded collision, target and damage clock stay fixed.
   const suspension=smooth((t-.30)/.225)*(1-smooth((t-.65)/.30));
-  const lift=.12*wind+.11*lunge+.24*suspension;
-  return {weight,wind,release,follow,lunge,lift,suspension,
+  // Gather in the air before the advancing sweep, not in a deep squat.
+  // The lifted silhouette starts early and resolves into the old landing.
+  const gatherFloat=smooth((t-.07)/.16)*(1-smooth((t-.42)/.24));
+  const lift=.22*gatherFloat*(1-.65*suspension)+.08*wind+.08*lunge+.28*suspension;
+  return {weight,wind,release,follow,lunge,lift,suspension,gatherFloat,
     yaw:(-.76*wind+.37*release+.30*follow)*weight,
-    lean:(-.24*wind+.52*lunge-.17*follow)*weight,
-    roll:(-.22*wind+.27*lunge)*weight,
+    lean:(-.14*wind+.27*lunge-.13*follow)*weight,
+    roll:(-.17*wind+.20*lunge)*weight,
     bearing:1.75-1.80*release-.86*follow,
     elevation:.43-.26*release+.12*follow,
     twist:-.48+1.10*release+.27*follow};

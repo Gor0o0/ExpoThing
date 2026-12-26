@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict');
+const base=process.argv[2],old=process.argv[3],{riteDomainChoiceGesture,riteDomainChoiceArm,riteDomainChoiceLeg}=require(base+'/empyrea.js'),{Game}=require(base+'/play.js'),{height}=require(base+'/island.js');
+for(const ordinal of [1,2,3]){
+ for(const a of [-1,0,.30,.8]){const p=riteDomainChoiceGesture(a,ordinal);assert(Math.abs(p.weight)<1e-8);assert(Math.abs(p.hover)<1e-8);}
+ assert.equal(riteDomainChoiceGesture(.16,ordinal,0).hover,0);assert(riteDomainChoiceGesture(.16,ordinal).hover>.10);
+ let prev=riteDomainChoiceGesture(0,ordinal),prevArm=[riteDomainChoiceArm(0,ordinal,-1),riteDomainChoiceArm(0,ordinal,1)],prevLeg=[riteDomainChoiceLeg(0,ordinal,-1),riteDomainChoiceLeg(0,ordinal,1)];
+ for(let i=1;i<=240;i++){const t=i/480,p=riteDomainChoiceGesture(t,ordinal),arm=[riteDomainChoiceArm(t,ordinal,-1),riteDomainChoiceArm(t,ordinal,1)],leg=[riteDomainChoiceLeg(t,ordinal,-1),riteDomainChoiceLeg(t,ordinal,1)];for(const [a,b] of [[p,prev],[arm[0],prevArm[0]],[arm[1],prevArm[1]],[leg[0],prevLeg[0]],[leg[1],prevLeg[1]]])for(const k of Object.keys(a)){assert(Number.isFinite(a[k]));assert(Math.abs(a[k]-b[k])<.08,k);}prev=p;prevArm=arm;prevLeg=leg;}
+}
+assert.equal(riteDomainChoiceGesture(.16,0).weight,0);
+const one=riteDomainChoiceGesture(.18,1),two=riteDomainChoiceGesture(.18,2),three=riteDomainChoiceGesture(.18,3);assert(one.staffElevation>1.5&&two.staffElevation<.45&&three.staffElevation>1.2);assert(one.roll<0&&two.roll<-.15&&three.hover>.25);assert(riteDomainChoiceLeg(.16,1,1).thigh<0&&riteDomainChoiceLeg(.16,2,-1).thigh<0);assert(riteDomainChoiceArm(.18,3,1).z>1.2&&riteDomainChoiceArm(.18,3,-1).z<-1.2);
+const make=C=>{const g=new C();g.riteEnabled=true;g.hero=1;g.enemies=[];g.x=10;g.z=-32;g.y=height(10,-32);g.supportY=g.y;g.charge=3;g.enemies=[{x:18,z:-32,homeX:18,homeZ:-32,hp:20,stun:20,windup:0,cooldown:10,flash:-5,face:0}];return g};
+const tickTo=(g,t,dt)=>{while(g.time<t)g.update(Math.min(dt,t-g.time));};
+for(const rate of [20,30,60,120])for(const early of [false,true]){const a=make(Game),b=old?make(require(old+'/play.js').Game):null,all=b?[a,b]:[a];for(const g of all){const dt=1/rate;g.ultimate();tickTo(g,.05,dt);assert(g.riteSkill(0));tickTo(g,g.rite.next,dt);assert.deepEqual(g.rite.picks,[0]);for(const color of [1,2]){const next=g.rite.next;tickTo(g,next-(early?.09:0),dt);assert(g.riteSkill(color));tickTo(g,next+.001,dt);assert.equal(g.rite.picks.length,color+1);}tickTo(g,g.rite.next,dt);assert.equal(g.enemies[0].hp,11);assert(g.fxEvents.filter(e=>e.rite?.type==='oath'&&e.rite.strength===3).length===1);assert(g.fxEvents.filter(e=>e.rite?.type==='ripple').length===3);assert(g.fxEvents.filter(e=>e.rite).every(e=>e.x===18&&e.z===-32));assert.equal(g.x,10);assert.equal(g.z,-32);assert(!g.air);}
+ if(b)assert.equal(JSON.stringify(a),JSON.stringify(b));}
+console.log('PASS three distinct Domain choice arm/leg/staff poses with exact zero endpoints, continuous bounds, stationary gating, 3 accepted selections + 6 Oath damage fixed at 8m, rapid buffer and original on-time states unchanged at four rates');

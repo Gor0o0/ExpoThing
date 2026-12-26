@@ -58,11 +58,17 @@ export function flare(m:Mesh,p:Point,axis:Point,r:number,alpha:number,
 // A broken prism with a skewed pentagonal waist, two different tips and
 // independent tumble about two axes. Closed faces write to the depth buffer.
 // A cyan vein stays on its actual facet and disappears behind the stone.
+export type SplinterShape={rot:number;tilt:number;angle:number;waist:number[];notch:number[];dark:number};
+export function splinterShape(seed:number):SplinterShape{
+  return {rot:seed01(seed+1),tilt:seed01(seed+2),angle:seed01(seed+7),
+    waist:Array.from({length:5},(_,i)=>seed01(seed+10+i)),
+    notch:Array.from({length:5},(_,i)=>seed01(seed+21+i)),dark:seed01(seed+42)};
+}
 export function splinter(solid:Mesh,glow:Mesh,p:Point,seed:number,phase:number,
-  radius:number,length:number,azimuth:number,lean:number,light:number,blue=0x36dfff,palette?:readonly [number,number,number]){
+  radius:number,length:number,azimuth:number,lean:number,light:number,blue=0x36dfff,palette?:readonly [number,number,number],shape?:SplinterShape){
   if(radius<.008||length<.012)return;
-  const rot=azimuth+phase*(seed01(seed+1)*1.6-.8);
-  const tilt=lean+phase*(1.9+seed01(seed+2)*3.2);
+  const rot=azimuth+phase*((shape?.rot??seed01(seed+1))*1.6-.8);
+  const tilt=lean+phase*(1.9+(shape?.tilt??seed01(seed+2))*3.2);
   const ct=Math.cos(tilt),st=Math.sin(tilt),ca=Math.cos(rot),sa=Math.sin(rot);
   const axis:Point=[ca*st,ct,sa*st],u:Point=[ca*ct,-st,sa*ct],v:Point=[-sa,0,ca];
   const coord=(x:number,h:number,z:number):Point=>[
@@ -72,14 +78,14 @@ export function splinter(solid:Mesh,glow:Mesh,p:Point,seed:number,phase:number,
   ];
   const head=coord(-radius*.29,length*.60,radius*.14);
   const base=coord(radius*.21,-length*.40,-radius*.34);
-  const angle=seed01(seed+7)*TAU+phase*2.7;
+  const angle=(shape?.angle??seed01(seed+7))*TAU+phase*2.7;
   const ring=(i:number)=>{
-    const a=angle+i*TAU/5,w=radius*(.64+.50*seed01(seed+10+i));
-    return coord(Math.cos(a)*w,length*(seed01(seed+21+i)*.22-.14),Math.sin(a)*w*.77);
+    const a=angle+i*TAU/5,w=radius*(.64+.50*(shape?.waist[i]??seed01(seed+10+i)));
+    return coord(Math.cos(a)*w,length*((shape?.notch[i]??seed01(seed+21+i))*.22-.14),Math.sin(a)*w*.77);
   };
   const first=ring(0);
   let prev=first;
-  const dark=mix(palette?.[0]??0x070b2a,palette?.[1]??0x251c4d,seed01(seed+42));
+  const dark=mix(palette?.[0]??0x070b2a,palette?.[1]??0x251c4d,shape?.dark??seed01(seed+42));
   for(let i=0;i<5;i++){
     const next=i===4?first:ring(i+1);
     // Light comes from the broken edge, with a much darker back face.
